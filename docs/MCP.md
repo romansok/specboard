@@ -78,6 +78,7 @@ Every tool also takes `actingAs`, described above.
 | `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `ifUpdatedAt` |
 | `list_comments` | Reads the conversation about a task | **`task`** |
 | `add_comment` | Adds a comment to a task | **`task`**, **`body`** |
+| `list_task_changes` | Reads a task's log: who changed what, and when | **`task`** |
 | `list_specs` | Lists a project's specs, without their text | **`project`**, `status`, `search` |
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |

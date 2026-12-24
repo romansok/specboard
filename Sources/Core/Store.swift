@@ -217,6 +217,7 @@ public final class Store: ObservableObject {
         try records.transaction {
             try records.update(project)
             try records.insert(task)
+            try recordChange(of: task.id, .created, from: nil, to: nil, at: now)
         }
         projects[p] = project
         tasks.append(task)
@@ -236,11 +237,20 @@ public final class Store: ObservableObject {
         if task.labels != old.labels { task.labels = try validLabels(task.labels) }
         if task.specID != old.specID { try checkLink(to: task.specID, in: task.projectID) }
         task.updated = now(after: task.updated)
-        try records.update(task)
+        let changes = [
+            (TaskChange.Field.title, old.title, task.title), (.description, old.description, task.description),
+            (.priority, old.priority.apiName, task.priority.apiName), (.type, old.type.rawValue, task.type.rawValue),
+            (.labels, old.labelText, task.labelText),
+        ].filter { $0.1 != $0.2 }
+        try records.transaction {
+            try records.update(task)
+            for (field, before, after) in changes { try recordChange(of: task.id, field, from: before, to: after, at: task.updated) }
+            if task.specID != old.specID {
+                try recordChange(of: task.id, .spec, from: spec(old.specID)?.title, to: spec(task.specID)?.title, at: task.updated)
+            }
+        }
         tasks[i] = task
-        logEdit("Task \(key(for: task))", [("title", old.title != task.title), ("description", old.description != task.description),
-                                          ("priority", old.priority != task.priority), ("type", old.type != task.type),
-                                          ("labels", old.labels != task.labels), ("spec", old.specID != task.specID)])
+        logEdit("Task \(key(for: task))", changes.map { ($0.0.rawValue, true) } + [("spec", old.specID != task.specID)])
     }
 
     /// Puts the task in a column, before another task there or at the end. Whoever changes its status becomes an owner.
@@ -267,6 +277,7 @@ public final class Store: ObservableObject {
         try records.transaction {
             for (new, old) in zip(changed, tasks) where new != old { try records.update(new) }
             if newOwner { try records.addOwner(actor, to: id) }
+            if moving.status != status { try recordChange(of: id, .status, from: moving.status.rawValue, to: status.rawValue, at: now(after: moving.updated)) }
         }
         tasks = changed
         logChange("Task \(key(for: moving)) \(moving.status == status ? "reordered in" : "moved to") \(status.rawValue)")
@@ -278,6 +289,24 @@ public final class Store: ObservableObject {
         let task = tasks.remove(at: i)
         comments.removeAll { $0.taskID == id }
         logChange("Task \(key(for: task)) deleted")
+    }
+
+    // MARK: History of tasks
+
+    /// Everything that was changed in a task, oldest first. Read when needed, since it can hold many old texts.
+    public func changes(of taskID: String) throws -> [TaskChange] {
+        _ = try index(of: taskID, in: tasks, "task")
+        return try records.changes(of: taskID)
+    }
+
+    private func recordChange(of taskID: String, _ field: TaskChange.Field, from old: String?, to new: String?, at time: Date) throws {
+        // Typing in the app is one change, not one for every key. Agents send whole edits, so each of theirs counts.
+        if actor == .admin, let last = try records.lastChange(of: taskID), last.author == Actor.adminName, last.field == field, last.isTyped,
+           abs(time.timeIntervalSince(last.time)) < TaskChange.typingPause {
+            // Typing back what was there before leaves nothing to tell.
+            return try last.old == new ? records.deleteChange(last.id) : records.continueChange(last.id, to: new, time: time)
+        }
+        try records.addChange(of: taskID, field, from: old, to: new, agentID: actor.agentID, author: name(of: actor), time: time)
     }
 
     // MARK: Comments
@@ -364,8 +393,11 @@ public final class Store: ObservableObject {
 
     /// Linked tasks are kept and only lose the link.
     public func deleteSpec(_ id: String) throws {
-        _ = try index(of: id, in: specs, "spec")
-        try records.deleteSpec(id)
+        let title = specs[try index(of: id, in: specs, "spec")].title
+        try records.transaction {
+            for task in tasks(linkedTo: id) { try recordChange(of: task.id, .spec, from: title, to: nil, at: now()) }
+            try records.deleteSpec(id)
+        }
         try reload()
         logChange("Spec \(id) deleted")
     }

@@ -40,14 +40,7 @@ struct CommentsView: View {
 
     private func card(_ comment: Comment) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "person").foregroundStyle(.secondary)
-                Text(comment.author.bidi).fontWeight(.semibold).lineLimit(1)
-                    .foregroundStyle(comment.author == Actor.adminName ? Theme.orange : Theme.blue)
-                Spacer(minLength: 4)
-                Text(comment.created.formatted(.dateTime.day().month().hour().minute())).foregroundStyle(.secondary).fixedSize()
-            }
-            .font(.callout)
+            Byline(author: comment.author, time: comment.created)
             MarkdownBlocks(source: comment.body, onToggle: nil)
         }
         .padding(10)
@@ -56,5 +49,22 @@ struct CommentsView: View {
             Button("Copy") { NSPasteboard.general.copy(comment.body) }
             Button("Delete…", role: .destructive) { deleting = comment }
         }
+    }
+}
+
+/// Who did something on a task, and when.
+struct Byline: View {
+    let author: String
+    let time: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "person").foregroundStyle(.secondary)
+            Text(author.bidi).fontWeight(.semibold).lineLimit(1)
+                .foregroundStyle(author == Actor.adminName ? Theme.orange : Theme.blue)
+            Spacer(minLength: 4)
+            Text(time.formatted(.dateTime.day().month().hour().minute())).foregroundStyle(.secondary).fixedSize()
+        }
+        .font(.callout)
     }
 }

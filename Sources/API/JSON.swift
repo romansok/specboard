@@ -22,6 +22,10 @@ extension Store {
         return json
     }
 
+    func json(_ change: TaskChange) -> [String: Any] {
+        ["author": change.author, "field": change.field.rawValue, "from": change.old ?? NSNull(), "to": change.new ?? NSNull(), "changedAt": timestamp(change.time)]
+    }
+
     func json(_ comment: Comment) -> [String: Any] {
         ["id": comment.id, "taskId": comment.taskID, "author": comment.author, "body": comment.body, "createdAt": timestamp(comment.created)]
     }
@@ -29,18 +33,6 @@ extension Store {
     func json(_ agent: Agent, withBody: Bool = true) -> [String: Any] {
         ["id": agent.id, "projectId": agent.projectID, "name": agent.name, withBody ? "body" : "summary": withBody ? agent.body : agent.summary,
          "createdAt": timestamp(agent.created), "updatedAt": timestamp(agent.updated)]
-    }
-}
-
-public extension Priority {
-    /// Written out, so rewording the app's own labels can't change the API.
-    var apiName: String {
-        switch self {
-        case .low: "low"
-        case .medium: "medium"
-        case .high: "high"
-        case .urgent: "urgent"
-        }
     }
 }
 

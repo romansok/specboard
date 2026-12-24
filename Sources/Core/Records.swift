@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 3
+    private static let schemaVersion = 4
 
     init(file: URL) throws {
         db = try Database(path: file.path)
@@ -16,7 +16,8 @@ final class Records {
         try db.transaction {
             if version < 1 { try createFirstTables() }
             if version < 2 { try createAgentTables() }
-            try createCommentTable()
+            if version < 3 { try createCommentTable() }
+            try createHistoryTable()
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -91,6 +92,35 @@ final class Records {
         try db.run("INSERT INTO task_owners (task_id,agent_id) VALUES (?,?)", [.text(taskID), .optional(owner.agentID)])
     }
 
+    // MARK: History of tasks
+
+    /// Oldest first.
+    func changes(of taskID: String) throws -> [TaskChange] {
+        try db.run("SELECT * FROM task_changes WHERE task_id=? ORDER BY id", [.text(taskID)]).compactMap(change)
+    }
+
+    func lastChange(of taskID: String) throws -> TaskChange? {
+        try db.run("SELECT * FROM task_changes WHERE task_id=? ORDER BY id DESC LIMIT 1", [.text(taskID)]).first.flatMap(change)
+    }
+
+    private func change(_ row: [String: SQLValue]) -> TaskChange? {
+        TaskChange.Field(rawValue: row["field"]!.string).map {
+            TaskChange(id: row["id"]!.integer, taskID: row["task_id"]!.string, author: row["author"]!.string, field: $0,
+                       old: row["old"]!.optionalString, new: row["new"]!.optionalString, time: row["time"]!.date)
+        }
+    }
+
+    func addChange(of taskID: String, _ field: TaskChange.Field, from old: String?, to new: String?, agentID: String?, author: String, time: Date) throws {
+        try db.run("INSERT INTO task_changes (task_id,agent_id,author,field,old,new,time) VALUES (?,?,?,?,?,?,?)",
+                   [.text(taskID), .optional(agentID), .text(author), .text(field.rawValue), .optional(old), .optional(new), .date(time)])
+    }
+
+    func continueChange(_ id: Int, to new: String?, time: Date) throws {
+        try db.run("UPDATE task_changes SET new=?,time=? WHERE id=?", [.optional(new), .date(time), .int(id)])
+    }
+
+    func deleteChange(_ id: Int) throws { try db.run("DELETE FROM task_changes WHERE id=?", [.int(id)]) }
+
     // MARK: Comments
 
     func comments() throws -> [Comment] {
@@ -148,7 +178,9 @@ final class Records {
     func update(_ agent: Agent) throws {
         try db.run("UPDATE agents SET name=?,body=?,updated=? WHERE id=?",
                    [.text(agent.name), .text(agent.body), .date(agent.updated), .text(agent.id)])
-        try db.run("UPDATE comments SET author=? WHERE agent_id=? AND author<>?", [.text(agent.name), .text(agent.id), .text(agent.name)])
+        for table in ["comments", "task_changes"] {
+            try db.run("UPDATE \(table) SET author=? WHERE agent_id=? AND author<>?", [.text(agent.name), .text(agent.id), .text(agent.name)])
+        }
     }
 
     /// The agent also stops being an owner of tasks.
@@ -200,5 +232,14 @@ final class Records {
         CREATE TABLE comments (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
           agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, author TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL)
         """)
+    }
+
+    /// Added in the fourth version.
+    private func createHistoryTable() throws {
+        try db.run("""
+        CREATE TABLE task_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, author TEXT NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT, time REAL NOT NULL)
+        """)
+        try db.run("CREATE INDEX changes_by_task ON task_changes (task_id)")
     }
 }

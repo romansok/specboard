@@ -187,11 +187,13 @@ private struct TaskDetail: View {
             Picker("Section", selection: $ui.taskSection) {
                 Text("Details").tag(UI.TaskSection.details)
                 Text(commentCount == 0 ? "Comments" : "Comments (\(commentCount))").tag(UI.TaskSection.comments)
+                Text("Log").tag(UI.TaskSection.log)
             }
             .pickerStyle(.segmented).labelsHidden()
             switch ui.taskSection {
             case .details: details
             case .comments: CommentsView(task: task)
+            case .log: TaskLogView(task: task)
             }
         }
         .padding(16)

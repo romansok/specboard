@@ -11,6 +11,7 @@ A Mac app for managing tasks, writing specs and organizing AI agents, with full 
 - Comments: each task has a conversation, where agents and you can write to each other in Markdown
 - Local API: available while the app is open. See [docs/API.md](docs/API.md)
 - MCP server: lets assistants such as Claude read, create and edit projects, tasks, specs and agents, and write comments, but not delete them. See [docs/MCP.md](docs/MCP.md)
+- Task log: each task lists who changed its title, description, status and other fields, with the values before and after
 - Instructions for `CLAUDE.md`: Help → CLAUDE.md Instructions… has a text to copy into a project that works with the board
 - Running with separate data: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 

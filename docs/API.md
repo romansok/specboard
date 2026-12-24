@@ -48,6 +48,7 @@ There is no key or sign-in: any program running on this Mac can read and change 
 | `GET` | `/v1/tasks/{task}/comments` | A task's comments |
 | `POST` | `/v1/tasks/{task}/comments` | New comment |
 | `GET` `DELETE` | `/v1/comments/{comment}` | One comment |
+| `GET` | `/v1/tasks/{task}/changes` | A task's log |
 | `GET` | `/v1/projects/{project}/specs` | A project's specs |
 | `POST` | `/v1/projects/{project}/specs` | New spec |
 | `GET` `PATCH` `DELETE` | `/v1/specs/{spec}` | One spec |
@@ -141,7 +142,7 @@ The list follows the order of the columns, and the board's order inside each col
 curl -G "$URL/projects/WEB/tasks" -d status=todo --data-urlencode "search=sign-in"
 ```
 
-Deleting a task also deletes its comments.
+Deleting a task also deletes its comments and its log.
 
 ## Comments
 
@@ -165,6 +166,26 @@ curl -X POST "$URL/tasks/WEB-1/comments" -H "X-Specboard-Agent: backend-develope
 - `author` is whoever sent the request: the agent in the [`X-Specboard-Agent`](#working-as-an-agent) header, or `admin`. It follows an agent's new name, and stays after the agent is deleted.
 - The list is sorted from oldest to newest.
 - Comments can't be edited. A comment doesn't change the task's `updatedAt`.
+
+## Task log
+
+Everything that was changed in a task, from oldest to newest. It is written by the app and can't be edited.
+
+```json
+{
+  "author": "backend-developer",
+  "field": "status",
+  "from": "todo",
+  "to": "in_progress",
+  "changedAt": "2026-12-24T18:21:03.480Z"
+}
+```
+
+- `field` is `created`, `title`, `description`, `status`, `priority`, `type`, `labels` or `spec`.
+- `from` and `to` are the values before and after, as text. Labels are separated by commas, and a spec is written by its title. An empty value is `""` or `null`.
+- Continuous edits by `admin` to a title, description or labels count as one change, because the app saves on every key. Each edit by an agent is listed.
+- Changing the order inside a column isn't listed. Comments are listed only in the conversation.
+- Changes made before version 1.9 weren't recorded.
 
 ## Specs
 

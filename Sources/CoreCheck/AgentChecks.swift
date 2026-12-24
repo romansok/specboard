@@ -62,7 +62,7 @@ func checkAgents(in dir: URL) throws {
     check(store.agents.map(\.id) == [namesake.id], "deleting a project deletes its agents")
 }
 
-/// Data from version 1.5 and earlier, which had no agents or comments, and from 1.6, which had no comments.
+/// Data from version 1.5 and earlier, which had no agents or comments, and from later versions with older data.
 @MainActor
 func checkUpgrade(in dir: URL) throws {
     let folder = dir.appendingPathComponent("upgrade")
@@ -90,11 +90,20 @@ func checkUpgrade(in dir: URL) throws {
 
     do {
         let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
-        for sql in ["DROP TABLE comments", "PRAGMA user_version = 2"] { try db.run(sql) }
+        for sql in ["DROP TABLE comments", "DROP TABLE task_changes", "PRAGMA user_version = 2"] { try db.run(sql) }
     }
     let from2 = try Store(directory: folder)
     try from2.addComment(to: "t", body: "x")
     check(try from2.agents == store.agents && from2.tasks == store.tasks && Store(directory: folder).comments.count == 1, "data from 1.6 opens unchanged and can get comments")
+
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in ["DROP TABLE task_changes", "PRAGMA user_version = 3"] { try db.run(sql) }
+    }
+    let from3 = try Store(directory: folder)
+    check(try from3.changes(of: "t").isEmpty && from3.comments == from2.comments, "data from 1.8 opens unchanged, with an empty log")
+    try from3.move("t", to: .done)
+    check(try from3.changes(of: "t").map(\.field) == [.status], "older data can get a log")
 }
 
 /// Agents through the API.

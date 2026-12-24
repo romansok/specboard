@@ -33,6 +33,18 @@ public enum Priority: Int, CaseIterable, Identifiable {
     public var label: String { ["Low", "Medium", "High", "Urgent"][rawValue] }
 }
 
+public extension Priority {
+    /// Written out, so rewording the app's own labels can't change the API.
+    var apiName: String {
+        switch self {
+        case .low: "low"
+        case .medium: "medium"
+        case .high: "high"
+        case .urgent: "urgent"
+        }
+    }
+}
+
 public enum TaskType: String, CaseIterable, Identifiable {
     case task, feature, bug, research
     public var id: String { rawValue }

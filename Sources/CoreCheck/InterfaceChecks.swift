@@ -269,7 +269,9 @@ func checkWindows(in dir: URL) throws {
     ui.commentDrafts[task.id] = " "
     ui.addComment(to: task, in: store)
     check(ui.errorMessage != nil && ui.commentDrafts[task.id] == " " && store.comments.count == 1, "a comment that isn't saved stays in the editor")
-    (ui.errorMessage, ui.taskSection) = (nil, .details)
+    (ui.errorMessage, ui.taskSection) = (nil, .log)
+    wait(0.3, until: { main.layoutIfNeeded(); return false })
+    ui.taskSection = .details
 
     let spec = try store.addSpec(projectID: project.id, title: "מפרט", body: "א")
     ui.show(spec)

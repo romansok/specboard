@@ -37,6 +37,9 @@ extension Tool {
                 .caller, .task, .body("body", .text("Markdown. To address someone, start with @ and the name, such as @backend-developer, or @admin for the user."), required: true),
              ]),
 
+        Tool(name: "list_task_changes", title: "Read task log", description: "Reads the history of a task, oldest first: who changed its title, description, status or other fields, from what to what, and when.",
+             method: .read, path: ["tasks", "{task}", "changes"], arguments: [.optionalCaller, .task]),
+
         Tool(name: "list_specs", title: "List specs", description: "Lists a project's specs, newest first, without their text. Use get_spec to read one.",
              method: .read, path: ["projects", "{project}", "specs"], arguments: [
                 .optionalCaller, .project, .query("status", .specStatus), .query("search", .text("Looks in the title and the text.")),

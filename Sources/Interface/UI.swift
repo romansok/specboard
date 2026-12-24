@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class UI: ObservableObject {
     enum Tab: Hashable { case board, specs, agents }
-    enum TaskSection: Hashable { case details, comments }
+    enum TaskSection: Hashable { case details, comments, log }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
         case newAgent, renameAgent(Agent), projectInstructions

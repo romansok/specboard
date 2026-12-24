@@ -4,7 +4,7 @@ import Foundation
 /// The addresses of the API.
 private enum Route {
     case root, projects, project(String), tasks(project: String), specs(project: String), agents(project: String)
-    case task(String), comments(task: String), comment(String), spec(String), agent(String)
+    case task(String), comments(task: String), changes(task: String), comment(String), spec(String), agent(String)
 
     init?(_ path: [String]) {
         guard path.first == "v1" else { return nil }
@@ -16,6 +16,7 @@ private enum Route {
         case 3 where path[1] == "specs": self = .spec(path[2])
         case 3 where path[1] == "comments": self = .comment(path[2])
         case 4 where path[1] == "tasks" && path[3] == "comments": self = .comments(task: path[2])
+        case 4 where path[1] == "tasks" && path[3] == "changes": self = .changes(task: path[2])
         case 3 where path[1] == "agents": self = .agent(path[2])
         case 4 where path[1] == "projects" && path[3] == "agents": self = .agents(project: path[2])
         case 4 where path[1] == "projects" && path[3] == "tasks": self = .tasks(project: path[2])
@@ -56,7 +57,7 @@ public struct Router {
         let projectID: String? = switch route {
         case .root, .projects: nil
         case .project(let ref), .tasks(let ref), .specs(let ref), .agents(let ref): try project(ref).id
-        case .task(let ref), .comments(let ref): try task(ref).projectID
+        case .task(let ref), .comments(let ref), .changes(let ref): try task(ref).projectID
         case .comment(let id): try task(try comment(id).taskID).projectID
         case .spec(let ref): try spec(ref).projectID
         case .agent(let ref): try agent(ref).projectID
@@ -103,6 +104,8 @@ public struct Router {
                 "GET": { ok(store.comments(on: try task(taskRef).id).map(store.json)) },
                 "POST": { try createComment(try task(taskRef), request) },
             ])
+        case .changes(let taskRef):
+            return try methods(request, ["GET": { ok(try store.changes(of: try task(taskRef).id).map(store.json)) }])
         case .comment(let id):
             return try methods(request, [
                 "GET": { ok(store.json(try comment(id))) },

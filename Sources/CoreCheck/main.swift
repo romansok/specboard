@@ -14,6 +14,7 @@ try MainActor.assumeIsolated {
     try checkAgents(in: dir)
     try checkUpgrade(in: dir)
     try checkComments(in: dir)
+    try checkTaskLog(in: dir)
     try checkAgentRequests(in: dir)
     try checkLog(in: dir)
     try checkRequests(in: dir)
