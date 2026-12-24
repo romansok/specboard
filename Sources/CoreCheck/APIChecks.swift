@@ -51,6 +51,11 @@ func checkRequests(in dir: URL) throws {
 
     check(["low", "medium", "high", "urgent"].allSatisfy { object(call("PATCH", "tasks/WEB-1", ["priority": $0]))["priority"] as? String == $0 }, "priority names are fixed")
 
+    _ = call("PATCH", "tasks/WEB-2", ["status": "wont_do"])
+    check(store.column(.wontDo, in: store.projects[0].id).map(\.title) == ["b"] && titles("projects/WEB/tasks?status=wont_do") == ["b"] && titles("projects/WEB/tasks").last == "b"
+        && object(call("POST", "projects/WEB/tasks", ["title": "x", "status": "wont_do"]))["status"] as? String == "wont_do" && call("DELETE", "tasks/WEB-4").status == 204, "API supports Won't Do")
+    _ = call("PATCH", "tasks/WEB-2", ["status": "todo"])
+
     func byNumber(_ items: [BoardTask]) -> [BoardTask] { items.sorted { $0.number < $1.number } }
     let before = (byNumber(store.tasks), store.specs, store.projects)
     let bad: [(String, String, Any?)] = [

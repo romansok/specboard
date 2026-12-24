@@ -51,7 +51,7 @@ extension Tool {
         return [
             .body("title", .text("One line."), required: titleRequired),
             .body("description", .text(titleRequired ? "Free text." : "Free text. Replaces the whole description.")),
-            .body("status", .choice(Status.allCases.map(\.rawValue), "The column. \(note(status))")),
+            .body("status", .choice(Status.allCases.map(\.rawValue), "The column. wont_do is for tasks that were dropped. \(note(status))")),
             .body("priority", .choice(Priority.allCases.map(\.apiName), note(priority))),
             .body("type", .choice(TaskType.allCases.map(\.rawValue), note(type))),
             .body("labels", ["type": "array", "items": ["type": "string"], "description": "Without commas.\(titleRequired ? "" : " Replaces the whole list.")"]),

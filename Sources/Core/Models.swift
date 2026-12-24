@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Status: String, CaseIterable, Identifiable {
-    case backlog, todo, inProgress = "in_progress", done
+    case backlog, todo, inProgress = "in_progress", done, wontDo = "wont_do"
     public var id: String { rawValue }
     public var label: String {
         switch self {
@@ -9,7 +9,21 @@ public enum Status: String, CaseIterable, Identifiable {
         case .todo: "To Do"
         case .inProgress: "In Progress"
         case .done: "Done"
+        case .wontDo: "Won't Do"
         }
+    }
+    /// No more work is expected, whether it was done or dropped.
+    public var isClosed: Bool { self == .done || self == .wontDo }
+}
+
+/// How far a group of tasks has come. Tasks that won't be done don't count.
+public struct TaskProgress: Equatable {
+    public let done: Int
+    public let total: Int
+
+    public init(of tasks: [BoardTask]) {
+        done = tasks.filter { $0.status == .done }.count
+        total = tasks.filter { $0.status != .wontDo }.count
     }
 }
 

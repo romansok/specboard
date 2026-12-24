@@ -11,6 +11,7 @@ enum Theme {
     /// Filled buttons carry white text, so this orange stays deep in both modes.
     static let action = color(0xDB6410, 0xD05C0C)
     static let steel = color(0x5B7390, 0x93A9C4)
+    static let gray = color(0x6B7078, 0x9DA3AD)
     static let sky = color(0x2A86C8, 0x62BCF0)
     static let red = color(0xC23030, 0xFF7B72)
 
@@ -80,6 +81,7 @@ extension Status {
         case .todo: Theme.sky
         case .inProgress: Theme.orange
         case .done: Theme.blue
+        case .wontDo: Theme.gray
         }
     }
 }

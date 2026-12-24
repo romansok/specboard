@@ -12,7 +12,7 @@ struct RootView: View {
                 Section("Projects") {
                     ForEach(store.projects) { project in
                         Label { Text(project.name.bidi).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(Theme.blue) }
-                            .badge(store.tasks.filter { $0.projectID == project.id && $0.status != .done }.count)
+                            .badge(store.openTaskCount(in: project.id))
                             .tag(project.id)
                             .contextMenu {
                                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }

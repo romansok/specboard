@@ -52,6 +52,8 @@ Any app that can start a local (stdio) MCP server works. Most use a settings fil
 | `update_spec` | Edits a spec | **`spec`**, `title`, `body`, `status`, `ifUpdatedAt` |
 
 - `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` is an id.
+- `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
+- `labels` is a list, such as `["ui", "login"]`. In `update_task` it replaces the whole list.
 - The fields, their values and defaults are the same as in the [API](API.md). Results are the API's JSON.
 
 ## Protecting your text

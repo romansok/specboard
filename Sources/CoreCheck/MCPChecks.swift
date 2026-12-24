@@ -79,6 +79,10 @@ func checkMCP(in dir: URL) throws {
     let moved = object("update_task", ["task": "WEB-1", "status": "done", "specId": NSNull(), "labels": [String]()])
     check(ordered == ["second", "a+b & c"] && moved["status"] as? String == "done" && moved["specId"] is NSNull && store.column(.done, in: store.projects[0].id).count == 1, "MCP moves and edits tasks")
 
+    let offered = Tool.all.filter { ["list_tasks", "create_task", "update_task"].contains($0.name) }.map { tool in tool.arguments.first { $0.name == "status" }?.schema["enum"] as? [String] }
+    check(offered == Array(repeating: ["backlog", "todo", "in_progress", "done", "wont_do"], count: 3) && object("update_task", ["task": "WEB-2", "status": "wont_do", "labels": ["later", "ui"]])["labels"] as? [String] == ["later", "ui"]
+        && titles("list_tasks", ["project": "WEB", "status": "wont_do"]) == ["second"] && titles("list_tasks", ["project": "WEB", "search": "later"]) == ["second"], "MCP supports Won't Do and labels")
+
     // Protection of text the person wrote
     let blind = call("update_spec", ["spec": specID, "body": "new"])
     check(blind.isError && blind.text.contains("ifUpdatedAt") && call("update_task", ["task": "WEB-1", "description": "x"]).isError && store.spec(specID)?.body == "א\n🚀", "MCP can't replace text it didn't read")

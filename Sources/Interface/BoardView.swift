@@ -9,12 +9,19 @@ struct BoardView: View {
     var body: some View {
         HStack(spacing: 0) {
             GeometryReader { area in
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(Status.allCases) { ColumnView(status: $0, tasks: store.column($0, in: project.id, matching: ui.search)) }
+                ScrollViewReader { scroller in
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(Status.allCases) {
+                                ColumnView(status: $0, tasks: store.column($0, in: project.id, matching: ui.search)).id($0)
+                            }
+                        }
+                        .padding(12)
+                        .frame(width: max(area.size.width, CGFloat(Status.allCases.count) * 200), height: area.size.height)
                     }
-                    .padding(12)
-                    .frame(width: max(area.size.width, 700), height: area.size.height)
+                    // The details take room from the board, which could hide the task they belong to.
+                    .onChange(of: area.size.width) { showOpenTask(scroller) }
+                    .onChange(of: ui.taskID, initial: true) { showOpenTask(scroller) }
                 }
             }
             if let task = store.task(ui.taskID) {
@@ -22,6 +29,12 @@ struct BoardView: View {
                 TaskDetail(task: task).id(task.id).frame(width: 330)
             }
         }
+    }
+
+    private func showOpenTask(_ scroller: ScrollViewProxy) {
+        guard let status = store.task(ui.taskID)?.status else { return }
+        // After the board has its new width.
+        DispatchQueue.main.async { scroller.scrollTo(status) }
     }
 }
 
@@ -37,7 +50,7 @@ private struct ColumnView: View {
             HStack(spacing: 7) {
                 Circle().fill(status == .inProgress ? Theme.brightOrange : status.color).frame(width: 9, height: 9)
                 Text(status.label).font(.headline).lineLimit(1).fixedSize()
-                Pill(text: "\(tasks.count)", color: status.color).monospacedDigit()
+                Pill(text: "\(tasks.count)", color: status.color).monospacedDigit().fixedSize()
                 Spacer()
                 Button { ui.sheet = .newTask(status, specID: nil) } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless).help("New task in \(status.label)")
@@ -72,25 +85,35 @@ private struct CardView: View {
     @ViewState private var hovering = false
     private var selected: Bool { ui.taskID == task.id }
 
+    private var reference: some View {
+        HStack(spacing: 6) {
+            Image(systemName: task.type.icon).foregroundStyle(task.type.color).help(task.type.label)
+                .accessibilityLabel(task.type.label)
+            Text(store.key(for: task)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            if task.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
+        }
+    }
+
+    @ViewBuilder private var priority: some View {
+        if task.priority != .medium {
+            Text(task.priority.label).foregroundStyle(task.priority.color).lineLimit(1).fixedSize()
+                .fontWeight(task.priority == .urgent ? .semibold : .regular)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BidiText(task.title).lineLimit(4).fixedSize(horizontal: false, vertical: true)
-                .strikethrough(task.status == .done).foregroundStyle(task.status == .done ? .secondary : .primary)
+                .strikethrough(task.status.isClosed).foregroundStyle(task.status.isClosed ? .secondary : .primary)
             if !task.labels.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(Array(task.labels.prefix(3).enumerated()), id: \.offset) { Pill(text: $1, color: Theme.blue) }
                 }
             }
-            HStack(spacing: 6) {
-                Image(systemName: task.type.icon).foregroundStyle(task.type.color).help(task.type.label)
-                    .accessibilityLabel(task.type.label)
-                Text(store.key(for: task)).foregroundStyle(.secondary)
-                if task.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
-                Spacer()
-                if task.priority != .medium {
-                    Text(task.priority.label).foregroundStyle(task.priority.color)
-                        .fontWeight(task.priority == .urgent ? .semibold : .regular)
-                }
+            // In a narrow column the priority gets its own line instead of being cut.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { reference; Spacer(minLength: 0); priority }
+                VStack(alignment: .leading, spacing: 4) { reference; priority }
             }
             .font(.callout)
         }

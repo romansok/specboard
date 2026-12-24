@@ -92,6 +92,16 @@ func checkRules(in dir: URL) throws {
     broken = store.task(task.id)!
     check(["a,b", "a\nb"].allSatisfy { label in broken.labels = [label]; return isInvalid(refusal { try store.update(broken) }) && isInvalid(refusal { try store.addTask(projectID: web.id, title: "x", labels: [label]) }) }
         && BoardTask.labels(from: " a, ,ב ג,") == ["a", "ב ג"], "a label can't hold a comma or line break")
+    let dropped = try store.addTask(projectID: web.id, title: "Dropped", specID: spec.id)
+    try store.move(dropped.id, to: .wontDo)
+    try store.move(task.id, to: .done)
+    let progress = TaskProgress(of: store.tasks(linkedTo: spec.id))
+    check(progress.done == 1 && progress.total == 1 && store.openTaskCount(in: web.id) == 0 && TaskProgress(of: [store.task(dropped.id)!]).total == 0, "a task that won't be done isn't open and doesn't hold back progress")
+    check(try Store(directory: folder).column(.wontDo, in: web.id).map(\.id) == [dropped.id], "Won't Do survives a restart")
+    try store.move(task.id, to: .todo)
+    try store.deleteTask(dropped.id)
+    check(store.openTaskCount(in: web.id) == 1, "a reopened task counts again")
+
     broken = store.task(task.id)!
     broken.title = ""
     try store.update(broken)
@@ -143,9 +153,10 @@ func checkStorageFailures(in dir: URL) throws {
 /// Words shown on screen and names of files.
 @MainActor
 func checkModels() {
-    check(Status.allCases.map(\.label) == ["Backlog", "To Do", "In Progress", "Done"] && Priority.allCases.map(\.label) == ["Low", "Medium", "High", "Urgent"]
+    check(Status.allCases.map(\.label) == ["Backlog", "To Do", "In Progress", "Done", "Won't Do"] && Priority.allCases.map(\.label) == ["Low", "Medium", "High", "Urgent"]
         && TaskType.allCases.map(\.label) == ["Task", "Feature", "Bug", "Research"] && SpecStatus.allCases.map(\.label) == ["Draft", "Ready", "Implemented"], "labels")
-    check(Set(Status.allCases.map(\.id)).count == 4 && Set(Priority.allCases.map(\.id)).count == 4 && Set(TaskType.allCases.map(\.id)).count == 4 && Set(SpecStatus.allCases.map(\.id)).count == 3, "choices are told apart")
+    check(Set(Status.allCases.map(\.id)).count == 5 && Set(Priority.allCases.map(\.id)).count == 4 && Set(TaskType.allCases.map(\.id)).count == 4 && Set(SpecStatus.allCases.map(\.id)).count == 3, "choices are told apart")
+    check(Status.allCases.filter(\.isClosed) == [.done, .wontDo] && Status.allCases.map(\.rawValue) == ["backlog", "todo", "in_progress", "done", "wont_do"], "statuses are saved under fixed names")
     let spec = Spec(id: "1", projectID: "p", title: "קלט/פלט", body: "", status: .draft, created: Date(), updated: Date())
     check(spec.fileName == "קלט-פלט.md", "a slash in a title doesn't become a folder")
     check(Project.normalizedKey("ab-ג1 cdefg") == "AB1CDE", "keys are cleaned while typing")

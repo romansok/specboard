@@ -101,7 +101,7 @@ Deleting a project also deletes all its tasks and specs.
 |---|---|---|
 | `title` | One line, not empty | Required |
 | `description` | Free text | Empty |
-| `status` | `backlog`, `todo`, `in_progress`, `done` | `todo` |
+| `status` | `backlog`, `todo`, `in_progress`, `done`, `wont_do` (dropped, shown as Won't Do) | `todo` |
 | `priority` | `low`, `medium`, `high`, `urgent` | `medium` |
 | `type` | `task`, `feature`, `bug`, `research` | `task` |
 | `labels` | List of strings without commas. Replaces the whole list | `[]` |

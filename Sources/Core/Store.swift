@@ -153,6 +153,11 @@ public final class Store: ObservableObject {
         .sorted { ($0.position, $0.number) < ($1.position, $1.number) }
     }
 
+    /// How many tasks of a project still need work.
+    public func openTaskCount(in projectID: String) -> Int {
+        tasks.filter { $0.projectID == projectID && !$0.status.isClosed }.count
+    }
+
     public func tasks(linkedTo specID: String) -> [BoardTask] {
         tasks.filter { $0.specID == specID }.sorted { $0.number < $1.number }
     }

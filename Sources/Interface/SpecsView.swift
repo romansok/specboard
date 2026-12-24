@@ -109,13 +109,13 @@ private struct SpecEditor: View {
     }
 
     private var linkedTasks: some View {
-        let tasks = store.tasks(linkedTo: spec.id)
+        let tasks = store.tasks(linkedTo: spec.id), progress = TaskProgress(of: tasks)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Linked tasks").font(.headline)
-                if !tasks.isEmpty {
-                    Text("\(tasks.filter { $0.status == .done }.count) of \(tasks.count) done").foregroundStyle(.secondary)
-                    ProgressView(value: Double(tasks.filter { $0.status == .done }.count), total: Double(tasks.count))
+                if progress.total > 0 {
+                    Text("\(progress.done) of \(progress.total) done").foregroundStyle(.secondary)
+                    ProgressView(value: Double(progress.done), total: Double(progress.total))
                         .frame(width: 120).accessibilityHidden(true)
                 }
                 Spacer()
