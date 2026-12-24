@@ -22,6 +22,7 @@ struct BoardView: View {
                     // The details take room from the board, which could hide the task they belong to.
                     .onChange(of: area.size.width) { showOpenTask(scroller) }
                     .onChange(of: ui.taskID, initial: true) { showOpenTask(scroller) }
+                    .onChange(of: store.task(ui.taskID)?.status) { showOpenTask(scroller) }
                 }
             }
             if let task = store.task(ui.taskID) {

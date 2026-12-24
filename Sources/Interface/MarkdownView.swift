@@ -42,6 +42,27 @@ enum MarkdownLayout {
         return groups.map { .paragraph($0.lines.joined(separator: "\n")) }
     }
 
+    /// Bold, links and code inside a paragraph, with each line starting from its own side.
+    static func inline(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let lines = text.components(separatedBy: "\n").map { line in
+            // The marks go in after parsing, so they cannot interfere with ** and other syntax.
+            AttributedString(Markdown.isRTL(line) ?? true ? "\u{200F}" : "\u{200E}")
+                + isolatingCode((try? AttributedString(markdown: line, options: options)) ?? AttributedString(line))
+        }
+        return lines.dropFirst().reduce(lines[0]) { $0 + AttributedString("\n") + $1 }
+    }
+
+    /// Code keeps its own direction. Otherwise signs at its edges, or where it wraps, move to the wrong side in a Hebrew sentence.
+    private static func isolatingCode(_ line: AttributedString) -> AttributedString {
+        line.runs.reduce(into: AttributedString()) { result, run in
+            let part = AttributedString(line[run.range])
+            guard run.inlinePresentationIntent?.contains(.code) == true else { return result += part }
+            let rtl = Markdown.isRTL(String(part.characters)) ?? false
+            result += AttributedString(rtl ? "\u{2067}" : "\u{2066}") + part + AttributedString("\u{2069}")
+        }
+    }
+
     static func rows(of source: String) -> [(block: Block, rtl: Bool)] {
         var previous = true
         var rows: [(block: Block, rtl: Bool)] = Markdown.parse(source).flatMap(splitByDirection).map { block in
@@ -139,13 +160,5 @@ private struct BlockView: View {
         }
     }
 
-    private func inline(_ text: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let lines = text.components(separatedBy: "\n").map { line in
-            // The mark goes in after parsing, so it cannot interfere with ** and other syntax.
-            AttributedString(Markdown.isRTL(line) ?? true ? "\u{200F}" : "\u{200E}")
-                + ((try? AttributedString(markdown: line, options: options)) ?? AttributedString(line))
-        }
-        return Text(lines.dropFirst().reduce(lines[0]) { $0 + AttributedString("\n") + $1 })
-    }
+    private func inline(_ text: String) -> Text { Text(MarkdownLayout.inline(text)) }
 }
