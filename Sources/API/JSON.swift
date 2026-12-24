@@ -8,10 +8,10 @@ extension Store {
         ["id": project.id, "key": project.key, "name": project.name]
     }
 
-    func json(_ item: Item) -> [String: Any] {
-        ["id": item.id, "key": key(for: item), "projectId": item.projectID, "title": item.title, "description": item.body,
-         "status": item.status.rawValue, "priority": item.priority.name, "type": item.kind.rawValue, "labels": item.labelList,
-         "specId": item.specID ?? NSNull(), "createdAt": timestamp(item.created), "updatedAt": timestamp(item.updated)]
+    func json(_ task: BoardTask) -> [String: Any] {
+        ["id": task.id, "key": key(for: task), "projectId": task.projectID, "title": task.title, "description": task.description,
+         "status": task.status.rawValue, "priority": task.priority.apiName, "type": task.type.rawValue, "labels": task.labels,
+         "specId": task.specID ?? NSNull(), "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
     }
 
     func json(_ spec: Spec, withBody: Bool = true) -> [String: Any] {
@@ -23,7 +23,15 @@ extension Store {
 }
 
 extension Priority {
-    var name: String { label.lowercased() }
+    /// Written out, so rewording the app's own labels can't change the API.
+    var apiName: String {
+        switch self {
+        case .low: "low"
+        case .medium: "medium"
+        case .high: "high"
+        case .urgent: "urgent"
+        }
+    }
 }
 
 /// UTC with milliseconds, such as 2026-12-24T13:26:10.224Z. Rounded, so a time reads the same after a restart.
@@ -47,23 +55,21 @@ struct Fields {
         self.values = values
     }
 
-    func has(_ name: String) -> Bool { values[name] != nil }
-
     func string(_ name: String) throws -> String? {
         guard let value = values[name] else { return nil }
         guard let text = value as? String else { throw StoreError.invalid("\"\(name)\" must be a string.") }
         return text
     }
 
-    /// A name or title: one line, not empty.
-    func line(_ name: String) throws -> String? {
+    /// A name or title. The app may save an empty one while the user is typing, but a program has no reason to.
+    func title(_ name: String) throws -> String? {
         guard let text = try string(name)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        guard !text.isEmpty, !text.contains(where: \.isNewline) else { throw StoreError.invalid("\"\(name)\" must be one line and not empty.") }
+        guard !text.isEmpty else { throw StoreError.invalid("\"\(name)\" can't be empty.") }
         return text
     }
 
-    func required(_ name: String) throws -> String {
-        guard let text = try line(name) else { throw StoreError.invalid("\"\(name)\" is required.") }
+    func requiredTitle(_ name: String) throws -> String {
+        guard let text = try title(name) else { throw StoreError.invalid("\"\(name)\" is required.") }
         return text
     }
 
@@ -76,13 +82,10 @@ struct Fields {
         try string(name).map { try parseChoice($0, name, title) }
     }
 
-    func labels(_ name: String) throws -> String? {
+    func strings(_ name: String) throws -> [String]? {
         guard let value = values[name] else { return nil }
         guard let list = value as? [String] else { throw StoreError.invalid("\"\(name)\" must be a list of strings.") }
-        guard !list.contains(where: { $0.contains(",") || $0.contains(where: \.isNewline) }) else {
-            throw StoreError.invalid("A label can't contain a comma or a line break.")
-        }
-        return list.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        return list
     }
 }
 

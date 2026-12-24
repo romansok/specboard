@@ -24,6 +24,7 @@ public final class Log: Sendable {
     }
 
     public func info(_ message: String) { write("INFO ", message) }
+    public func info(_ message: String, _ error: Error) { write("INFO ", "\(message): \(Self.describe(error))") }
     public func error(_ message: String) { write("ERROR", message) }
     public func error(_ message: String, _ error: Error) { write("ERROR", "\(message): \(Self.describe(error))") }
 

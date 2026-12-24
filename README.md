@@ -12,10 +12,11 @@ A Mac app for managing tasks and writing specs, with full support for right-to-l
 
 ## Code structure
 
-- `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store`, which validates it, saves it to SQLite, and throws `StoreError` or `DatabaseError` if the change is refused
+- `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store`, which checks the rules, saves it through `Records` (the only file with SQL), and throws `StoreError` or `DatabaseError` if the change is refused
 - `Sources/API`: the local API server. It uses the same `Store` as the interface, so changes appear right away
-- `Sources/Specboard`: the interface. User actions go through `ui.attempt`, which shows any error
-- `Sources/CoreCheck`: the checks
+- `Sources/Interface`: the interface. What is on screen is kept in `UI`, and forms being filled in are in `Drafts.swift`. User actions go through `ui.attempt`, which shows any error
+- `Sources/Specboard`: only starts the app, so the checks can load everything else
+- `Sources/CoreCheck`: the checks for the core, API, log and interface, including typing in real windows that stay off screen
 
 ## Building on GitHub
 

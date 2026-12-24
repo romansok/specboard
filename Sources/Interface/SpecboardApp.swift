@@ -8,73 +8,15 @@ import UniformTypeIdentifiers
 // The alias names the property wrapper itself, so Command Line Tools are enough to build.
 typealias ViewState = SwiftUI.State
 
-@MainActor
-final class UI: ObservableObject {
-    enum Tab: Hashable { case board, specs }
-    enum Sheet: Identifiable {
-        case newProject, renameProject(Project), newItem(Status, specID: String?), importSpecs([URL], projectID: String)
-        var id: String {
-            switch self {
-            case .newProject: "new-project"
-            case .renameProject(let p): p.id
-            case .newItem: "new-item"
-            case .importSpecs: "import"
-            }
-        }
-    }
-    @Published var projectID: String? = UserDefaults.standard.string(forKey: "project") {
-        didSet {
-            guard projectID != oldValue else { return }
-            UserDefaults.standard.set(projectID, forKey: "project")
-            itemID = nil; specID = nil; search = ""
-        }
-    }
-    @Published var tab = Tab.board
-    @Published var itemID: String?
-    @Published var specID: String?
-    @Published var search = ""
-    @Published var sheet: Sheet?
-    @Published var errorMessage: String?
-    let log: Log
-
-    init(log: Log) { self.log = log }
-
-    /// Makes a change the user asked for. A failure is shown instead of being swallowed.
-    @discardableResult
-    func attempt<T>(failure: String = "Your last change was not saved", _ work: () throws -> T) -> T? {
-        do { return try work() } catch {
-            errorMessage = "\(failure): \(error.localizedDescription)"
-            log.error(failure, error)
-            return nil
-        }
-    }
-
-    /// Asks for files or folders, then opens the import window for review.
-    func chooseSpecs(for projectID: String) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
-        panel.message = "Choose Markdown files, or a folder to import every .md file inside it."
-        panel.prompt = "Choose"
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        sheet = .importSpecs(panel.urls, projectID: projectID)
-    }
-}
-
-@main
-struct SpecboardApp: App {
+public struct SpecboardApp: App {
     @StateObject private var ui: UI
     @AppStorage("appearance") private var appearance = Appearance.dark
     private let store: Result<Store, Error>
     private let server: Server?
     private let log: Log
 
-    init() {
-        // SPECBOARD_DATA_DIR lets tests run without touching real data.
-        let directory = ProcessInfo.processInfo.environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
+    public init() {
+        let directory = Self.dataDirectory(environment: ProcessInfo.processInfo.environment)
         let log = Log(directory: directory)
         self.log = log
         _ui = StateObject(wrappedValue: UI(log: log))
@@ -89,6 +31,12 @@ struct SpecboardApp: App {
         }
     }
 
+    /// SPECBOARD_DATA_DIR lets tests run without touching real data.
+    static func dataDirectory(environment: [String: String]) -> URL {
+        environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
+    }
+
     private static func logLaunchAndQuit(_ log: Log) {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         log.info("Specboard \(version) opened on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -98,7 +46,7 @@ struct SpecboardApp: App {
         }
     }
 
-    var body: some Scene {
+    public var body: some Scene {
         Window("Specboard", id: "main") {
             Group {
                 switch store {
@@ -117,9 +65,9 @@ struct SpecboardApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Task") { ui.sheet = .newItem(.todo, specID: nil) }
+                Button("New Task") { ui.sheet = .newTask(.todo, specID: nil) }
                     .keyboardShortcut("n").disabled(ui.projectID == nil)
-                Button("New Spec") { newSpec() }
+                Button("New Spec") { if let id = ui.projectID, let store = try? store.get() { ui.addSpec(to: id, in: store) } }
                     .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
                 Button("New Project") { ui.sheet = .newProject }
                     .keyboardShortcut("n", modifiers: [.command, .option])
@@ -156,14 +104,6 @@ struct SpecboardApp: App {
         }
     }
 
-    private func newSpec() {
-        guard let id = ui.projectID, let store = try? store.get(),
-              let spec = ui.attempt({ try store.addSpec(projectID: id) }) else { return }
-        ui.tab = .specs
-        ui.search = ""
-        ui.specID = spec.id
-    }
-
     private func backup() {
         guard let store = try? store.get() else { return }
         let panel = NSSavePanel()
@@ -185,13 +125,15 @@ private struct APIMenu: View {
         case .running(let url):
             Text("Running at \(url.absoluteString)")
             Divider()
-            Button("Copy Address") { copy(url.absoluteString) }
+            Button("Copy Address") { NSPasteboard.general.copy(url.absoluteString) }
             Button("Show Connection File in Finder") { NSWorkspace.shared.activateFileViewerSelecting([server.connectionFile]) }
         }
     }
+}
 
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+extension NSPasteboard {
+    func copy(_ text: String) {
+        clearContents()
+        setString(text, forType: .string)
     }
 }

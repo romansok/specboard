@@ -7,7 +7,8 @@ let package = Package(
     targets: [
         .target(name: "Core", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "API", dependencies: ["Core"]),
-        .executableTarget(name: "Specboard", dependencies: ["Core", "API"]),
-        .executableTarget(name: "CoreCheck", dependencies: ["Core", "API"]),
+        .target(name: "Interface", dependencies: ["Core", "API"]),
+        .executableTarget(name: "Specboard", dependencies: ["Interface"]),
+        .executableTarget(name: "CoreCheck", dependencies: ["Core", "API", "Interface"]),
     ]
 )

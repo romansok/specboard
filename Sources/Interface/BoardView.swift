@@ -11,15 +11,15 @@ struct BoardView: View {
             GeometryReader { area in
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
-                        ForEach(Status.allCases) { ColumnView(status: $0, items: store.column($0, in: project.id, matching: ui.search)) }
+                        ForEach(Status.allCases) { ColumnView(status: $0, tasks: store.column($0, in: project.id, matching: ui.search)) }
                     }
                     .padding(12)
                     .frame(width: max(area.size.width, 700), height: area.size.height)
                 }
             }
-            if let item = store.item(ui.itemID) {
+            if let task = store.task(ui.taskID) {
                 Divider()
-                ItemDetail(item: item).id(item.id).frame(width: 330)
+                TaskDetail(task: task).id(task.id).frame(width: 330)
             }
         }
     }
@@ -29,7 +29,7 @@ private struct ColumnView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
     let status: Status
-    let items: [Item]
+    let tasks: [BoardTask]
     @ViewState private var targeted = false
 
     var body: some View {
@@ -37,16 +37,16 @@ private struct ColumnView: View {
             HStack(spacing: 7) {
                 Circle().fill(status == .inProgress ? Theme.brightOrange : status.color).frame(width: 9, height: 9)
                 Text(status.label).font(.headline).lineLimit(1).fixedSize()
-                Pill(text: "\(items.count)", color: status.color).monospacedDigit()
+                Pill(text: "\(tasks.count)", color: status.color).monospacedDigit()
                 Spacer()
-                Button { ui.sheet = .newItem(status, specID: nil) } label: { Image(systemName: "plus") }
+                Button { ui.sheet = .newTask(status, specID: nil) } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless).help("New task in \(status.label)")
                     .accessibilityLabel("New task in \(status.label)")
             }
             .padding(.horizontal, 4)
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(items) { CardView(item: $0) }
+                    ForEach(tasks) { CardView(task: $0) }
                 }
                 .padding(2)
                 .frame(maxWidth: .infinity)
@@ -58,8 +58,7 @@ private struct ColumnView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.brightOrange, lineWidth: targeted ? 2 : 0))
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, store.item(id) != nil else { return false }
-            return ui.attempt { try store.move(id, to: status) } != nil
+            ui.drop(ids, on: status, in: store)
         } isTargeted: { targeted = $0 }
     }
 }
@@ -67,30 +66,30 @@ private struct ColumnView: View {
 private struct CardView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
-    let item: Item
+    let task: BoardTask
     @ViewState private var targeted = false
     @ViewState private var confirming = false
     @ViewState private var hovering = false
-    private var selected: Bool { ui.itemID == item.id }
+    private var selected: Bool { ui.taskID == task.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            BidiText(item.title).lineLimit(4).fixedSize(horizontal: false, vertical: true)
-                .strikethrough(item.status == .done).foregroundStyle(item.status == .done ? .secondary : .primary)
-            if !item.labelList.isEmpty {
+            BidiText(task.title).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                .strikethrough(task.status == .done).foregroundStyle(task.status == .done ? .secondary : .primary)
+            if !task.labels.isEmpty {
                 HStack(spacing: 4) {
-                    ForEach(Array(item.labelList.prefix(3).enumerated()), id: \.offset) { Pill(text: $1, color: Theme.blue) }
+                    ForEach(Array(task.labels.prefix(3).enumerated()), id: \.offset) { Pill(text: $1, color: Theme.blue) }
                 }
             }
             HStack(spacing: 6) {
-                Image(systemName: item.kind.icon).foregroundStyle(item.kind.color).help(item.kind.label)
-                    .accessibilityLabel(item.kind.label)
-                Text(store.key(for: item)).foregroundStyle(.secondary)
-                if item.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
+                Image(systemName: task.type.icon).foregroundStyle(task.type.color).help(task.type.label)
+                    .accessibilityLabel(task.type.label)
+                Text(store.key(for: task)).foregroundStyle(.secondary)
+                if task.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
                 Spacer()
-                if item.priority != .medium {
-                    Text(item.priority.label).foregroundStyle(item.priority.color)
-                        .fontWeight(item.priority == .urgent ? .semibold : .regular)
+                if task.priority != .medium {
+                    Text(task.priority.label).foregroundStyle(task.priority.color)
+                        .fontWeight(task.priority == .urgent ? .semibold : .regular)
                 }
             }
             .font(.callout)
@@ -106,98 +105,103 @@ private struct CardView: View {
             if targeted { Capsule().fill(Theme.brightOrange).frame(height: 3).offset(y: -5) }
         }
         .contentShape(Rectangle())
-        .onTapGesture { ui.itemID = item.id }
+        .onTapGesture { ui.taskID = task.id }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { ui.itemID = item.id }
-        .draggable(item.id)
+        .accessibilityAction { ui.taskID = task.id }
+        .draggable(task.id)
         .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, store.item(id) != nil else { return false }
-            return ui.attempt { try store.move(id, to: item.status, before: item.id) } != nil
+            ui.drop(ids, on: task.status, before: task, in: store)
         } isTargeted: { targeted = $0 }
         .contextMenu {
-            ForEach(Status.allCases.filter { $0 != item.status }) { status in
-                Button("Move to \(status.label)") { ui.attempt { try store.move(item.id, to: status) } }
+            ForEach(Status.allCases.filter { $0 != task.status }) { status in
+                Button("Move to \(status.label)") { ui.attempt { try store.move(task.id, to: status) } }
             }
             Divider()
             Button("Delete…", role: .destructive) { confirming = true }
         }
-        .confirmDelete($confirming, item: item)
+        .confirmDelete($confirming, task: task)
     }
 }
 
-private struct ItemDetail: View {
+private struct TaskDetail: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
-    let item: Item
+    let task: BoardTask
     @ViewState private var confirming = false
 
-    private func field<T>(_ path: WritableKeyPath<Item, T>) -> Binding<T> {
-        Binding(get: { (store.item(item.id) ?? item)[keyPath: path] }, set: {
-            guard var copy = store.item(item.id) else { return }
-            copy[keyPath: path] = $0
-            ui.attempt { try store.update(copy) }
-        })
+    private func field<T>(_ path: WritableKeyPath<BoardTask, T>) -> Binding<T> {
+        ui.field(path, of: task, current: { store.task(task.id) }, save: store.update)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Pill(text: store.key(for: item), color: item.status.color).textSelection(.enabled)
+                Pill(text: store.key(for: task), color: task.status.color).textSelection(.enabled)
                 Spacer()
                 Button { confirming = true } label: { Image(systemName: "trash") }
                     .buttonStyle(.borderless).help("Delete Task").accessibilityLabel("Delete Task")
-                Button { ui.itemID = nil } label: { Image(systemName: "xmark") }
+                Button { ui.taskID = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Close").accessibilityLabel("Close")
             }
             BidiField(prompt: "Title", text: field(\.title), font: .boldSystemFont(ofSize: 17))
             HStack(spacing: 10) {
-                Choice(title: "Status", selection: Binding(get: { item.status }, set: { status in ui.attempt { try store.move(item.id, to: status) } }),
+                Choice(title: "Status", selection: Binding(get: { task.status }, set: { status in ui.attempt { try store.move(task.id, to: status) } }),
                        options: Status.allCases, label: \.label)
                 Choice(title: "Priority", selection: field(\.priority), options: Priority.allCases, label: \.label)
-                Choice(title: "Type", selection: field(\.kind), options: Kind.allCases, label: \.label)
+                Choice(title: "Type", selection: field(\.type), options: TaskType.allCases, label: \.label)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Spec").font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Picker("Spec", selection: field(\.specID)) {
                         Text("None").tag(String?.none)
-                        ForEach(store.specs(in: item.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
+                        ForEach(store.specs(in: task.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
                     }
                     .labelsHidden()
-                    if let id = item.specID {
-                        Button("Open") { ui.search = ""; ui.specID = id; ui.tab = .specs }
+                    if let spec = store.spec(task.specID) {
+                        Button("Open") { ui.show(spec) }
                     }
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Labels, separated by commas").font(.callout).foregroundStyle(.secondary)
-                BidiField(prompt: "For example: design, research", text: field(\.labels)).boxed()
+                LabelsField(labels: field(\.labels)).boxed()
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Description").font(.callout).foregroundStyle(.secondary)
-                BidiEditor(text: field(\.body), label: "Description").boxedEditor()
+                BidiEditor(text: field(\.description), label: "Description").boxedEditor()
             }
-            Text("Updated \(item.updated.formatted(.dateTime.day().month().year().hour().minute()))")
+            Text("Updated \(task.updated.formatted(.dateTime.day().month().year().hour().minute()))")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(16)
-        .confirmDelete($confirming, item: item)
+        .confirmDelete($confirming, task: task)
+    }
+}
+
+private struct LabelsField: View {
+    @Binding var labels: [String]
+    @ViewState private var draft = LabelsDraft()
+
+    var body: some View {
+        BidiField(prompt: "For example: design, research", text: Binding(
+            get: { draft.text(for: labels) }, set: { labels = draft.write($0) }))
     }
 }
 
 private extension View {
-    func confirmDelete(_ shown: Binding<Bool>, item: Item) -> some View { modifier(ConfirmDelete(shown: shown, item: item)) }
+    func confirmDelete(_ shown: Binding<Bool>, task: BoardTask) -> some View { modifier(ConfirmDelete(shown: shown, task: task)) }
 }
 
 private struct ConfirmDelete: ViewModifier {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
     @Binding var shown: Bool
-    let item: Item
+    let task: BoardTask
     func body(content: Content) -> some View {
-        content.confirmationDialog("Delete the task \"\(item.title.isolated)\"?", isPresented: $shown) {
-            Button("Delete Task", role: .destructive) { ui.attempt { try store.deleteItem(item.id) } }
+        content.confirmationDialog("Delete the task \"\(task.title.isolated)\"?", isPresented: $shown) {
+            Button("Delete Task", role: .destructive) { ui.attempt { try store.deleteTask(task.id) } }
         } message: { Text("You can't undo this.") }
     }
 }

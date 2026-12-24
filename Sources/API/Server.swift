@@ -90,7 +90,8 @@ public final class Server: ObservableObject {
                 Task { @MainActor in
                     let response = self.router.respond(to: request)
                     // Without the query, which can hold text the person searched for.
-                    self.log.info("API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)")
+                    let entry = "API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)"
+                    if response.status >= 500 { self.log.error(entry) } else { self.log.info(entry) }
                     self.send(response.encoded(), on: connection)
                 }
             case .refused(let response):

@@ -12,7 +12,7 @@ struct RootView: View {
                 Section("Projects") {
                     ForEach(store.projects) { project in
                         Label { Text(project.name.bidi).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(Theme.blue) }
-                            .badge(store.items.filter { $0.projectID == project.id && $0.status != .done }.count)
+                            .badge(store.tasks.filter { $0.projectID == project.id && $0.status != .done }.count)
                             .tag(project.id)
                             .contextMenu {
                                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
@@ -55,14 +55,14 @@ struct RootView: View {
             }
         }
         .toolbarBackground(Theme.canvas, for: .windowToolbar)
-        .onAppear(perform: selectValidProject)
-        .onChange(of: store.projects) { selectValidProject() }
+        .onAppear { ui.keepValidProject(in: store) }
+        .onChange(of: store.projects) { ui.keepValidProject(in: store) }
         .sheet(item: $ui.sheet) { sheet in
             Group {
                 switch sheet {
                 case .newProject: ProjectForm(existing: nil)
                 case .renameProject(let project): ProjectForm(existing: project)
-                case .newItem(let status, let specID): NewItemForm(status: status, specID: specID)
+                case .newTask(let status, let specID): NewTaskForm(status: status, specID: specID)
                 case .importSpecs(let urls, let projectID): ImportForm(urls: urls, projectID: projectID)
                 }
             }
@@ -101,79 +101,65 @@ struct RootView: View {
                     .help("Import Markdown files or a folder")
             }
             Button {
-                if ui.tab == .board { ui.sheet = .newItem(.todo, specID: nil) }
-                else if let spec = ui.attempt({ try store.addSpec(projectID: project.id) }) { ui.search = ""; ui.specID = spec.id }
+                if ui.tab == .board { ui.sheet = .newTask(.todo, specID: nil) }
+                else { ui.addSpec(to: project.id, in: store) }
             } label: { Label(ui.tab == .board ? "New Task" : "New Spec", systemImage: "plus") }
                 .buttonStyle(.borderedProminent).tint(Theme.action)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
-
-    private func selectValidProject() {
-        if store.project(ui.projectID) == nil { ui.projectID = store.projects.first?.id }
-    }
 }
 
-private struct ProjectForm: View {
+struct ProjectForm: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
     @Environment(\.dismiss) private var dismiss
     let existing: Project?
-    @ViewState private var name = ""
-    @ViewState private var key = ""
-    @ViewState private var keyEdited = false
+    @ViewState private var draft = ProjectDraft()
 
-    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
-    private var keyProblem: String? {
-        if existing != nil || trimmed.isEmpty { return nil }
-        if key.isEmpty { return "Enter a short key in English letters, such as WEB." }
-        return store.isKeyAvailable(key) ? nil : "The key \(key) is already in use."
-    }
+    private var keyProblem: String? { existing == nil ? draft.keyProblem(in: store) : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(existing == nil ? "New Project" : "Rename Project").font(.title2.bold())
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name")
-                BidiField(prompt: "For example: Website redesign", text: $name, autofocus: true, onSubmit: submit).boxed()
+                BidiField(prompt: "For example: Website redesign", text: $draft.name, autofocus: true, onSubmit: submit).boxed()
             }
             if existing == nil {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Key for task numbers")
                     HStack {
-                        TextField("WEB", text: Binding(get: { key }, set: {
-                            keyEdited = true
-                            key = Project.normalizedKey($0)
-                        }))
+                        TextField("WEB", text: Binding(get: { draft.key }, set: { draft.write(key: $0) }))
                         .textFieldStyle(.roundedBorder).frame(width: 90)
-                        Text("The first task will be \(key.isEmpty ? "WEB" : key)-1").foregroundStyle(.secondary)
+                        Text("The first task will be \(draft.key.isEmpty ? "WEB" : draft.key)-1").foregroundStyle(.secondary)
                     }
                     if let keyProblem { Text(keyProblem).font(.callout).foregroundStyle(.red) }
                 }
             }
-            FormButtons(action: existing == nil ? "Create" : "Save", disabled: trimmed.isEmpty || keyProblem != nil, submit: submit)
+            FormButtons(action: existing == nil ? "Create" : "Save", disabled: draft.trimmedName.isEmpty || keyProblem != nil, submit: submit)
         }
         .padding(20).frame(width: 400)
-        .onAppear { name = existing?.name ?? "" }
-        .onChange(of: name) { if !keyEdited { key = store.suggestedKey(for: name) } }
+        .onAppear { draft.name = existing?.name ?? "" }
+        .onChange(of: draft.name) { draft.suggestKey(from: store) }
     }
 
     private func submit() {
-        guard !trimmed.isEmpty, keyProblem == nil else { return }
-        if let existing { ui.attempt { try store.renameProject(existing.id, to: trimmed) } }
-        else if let project = ui.attempt({ try store.addProject(name: trimmed, key: key) }) { ui.projectID = project.id }
+        guard !draft.trimmedName.isEmpty, keyProblem == nil else { return }
+        if let existing { ui.attempt { try store.renameProject(existing.id, to: draft.trimmedName) } }
+        else if let project = ui.attempt({ try store.addProject(name: draft.trimmedName, key: draft.key) }) { ui.projectID = project.id }
         dismiss()
     }
 }
 
-private struct NewItemForm: View {
+struct NewTaskForm: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
     @Environment(\.dismiss) private var dismiss
     @ViewState var status: Status
     let specID: String?
     @ViewState private var title = ""
-    @ViewState private var kind = Kind.task
+    @ViewState private var type = TaskType.task
     @ViewState private var priority = Priority.medium
 
     private var trimmed: String { title.trimmingCharacters(in: .whitespaces) }
@@ -183,7 +169,7 @@ private struct NewItemForm: View {
             Text("New Task").font(.title2.bold())
             BidiField(prompt: "What needs to be done?", text: $title, font: .systemFont(ofSize: 15), autofocus: true, onSubmit: submit).boxed()
             HStack(spacing: 12) {
-                Choice(title: "Type", selection: $kind, options: Kind.allCases, label: \.label)
+                Choice(title: "Type", selection: $type, options: TaskType.allCases, label: \.label)
                 Choice(title: "Priority", selection: $priority, options: Priority.allCases, label: \.label)
                 Choice(title: "Status", selection: $status, options: Status.allCases, label: \.label)
             }
@@ -197,9 +183,9 @@ private struct NewItemForm: View {
 
     private func submit() {
         guard !trimmed.isEmpty else { return }
-        if let id = ui.projectID, let item = ui.attempt({
-            try store.addItem(projectID: id, title: trimmed, status: status, priority: priority, kind: kind, specID: specID)
-        }), ui.tab == .board { ui.search = ""; ui.itemID = item.id }
+        if let id = ui.projectID, let task = ui.attempt({
+            try store.addTask(projectID: id, title: trimmed, status: status, priority: priority, type: type, specID: specID)
+        }), ui.tab == .board { ui.show(task) }
         dismiss()
     }
 }

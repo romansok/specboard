@@ -8,6 +8,9 @@ public struct DatabaseError: LocalizedError {
 
 enum SQLValue {
     case text(String), int(Int), real(Double), null
+    static func optional(_ text: String?) -> SQLValue { text.map { .text($0) } ?? .null }
+    static func date(_ date: Date) -> SQLValue { .real(date.timeIntervalSince1970) }
+
     var string: String { if case .text(let v) = self { v } else { "" } }
     var optionalString: String? { if case .text(let v) = self { v } else { nil } }
     var integer: Int { if case .int(let v) = self { v } else { 0 } }

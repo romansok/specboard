@@ -1,0 +1,260 @@
+import AppKit
+@testable import Core
+@testable import Interface
+import SwiftUI
+
+/// What is on screen, and what the person's actions do to it.
+@MainActor
+func checkScreenState(in dir: URL) throws {
+    let suite = "specboard-check-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = try Store(directory: dir.appendingPathComponent("screen")), ui = UI(log: .disabled, defaults: defaults)
+    ui.keepValidProject(in: store)
+    check(ui.projectID == nil, "no project is open before there is one")
+    let web = try store.addProject(name: "Web", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
+    let spec = try store.addSpec(projectID: web.id, title: "Login"), task = try store.addTask(projectID: web.id, title: "a", specID: spec.id)
+    ui.keepValidProject(in: store)
+    check(ui.projectID == web.id && UI(log: .disabled, defaults: defaults).projectID == web.id, "the open project is remembered")
+
+    ui.search = "x"
+    ui.show(spec)
+    check(ui.tab == .specs && ui.specID == spec.id && ui.search.isEmpty, "opening a spec")
+    ui.search = "x"
+    ui.show(task)
+    check(ui.tab == .board && ui.taskID == task.id && ui.search.isEmpty, "opening a task")
+    ui.search = "x"
+    ui.projectID = other.id
+    check(ui.taskID == nil && ui.specID == nil && ui.search.isEmpty, "changing project closes what was open")
+    ui.show(task)
+    check(ui.projectID == web.id && ui.taskID == task.id, "opening a task in another project")
+    ui.addSpec(to: other.id, in: store)
+    check(ui.projectID == other.id && ui.tab == .specs && store.spec(ui.specID)?.projectID == other.id && ui.errorMessage == nil, "a new spec is opened")
+    ui.addSpec(to: "missing", in: store)
+    check(ui.errorMessage == "Your last change was not saved: The project no longer exists.", "a refused action shows why")
+    ui.errorMessage = nil
+    check(ui.attempt(failure: "The export failed", { () throws -> Int in throw StoreError.invalid("No.") }) == nil && ui.errorMessage == "The export failed: No.", "an error names the action")
+    ui.errorMessage = nil
+
+    let title = ui.field(\BoardTask.title, of: task, current: { store.task(task.id) }, save: store.update)
+    title.wrappedValue = "b"
+    var outside = store.task(task.id)!
+    outside.description = "from the API"
+    try store.update(outside)
+    title.wrappedValue = "c"
+    check(title.wrappedValue == "c" && store.task(task.id)?.description == "from the API", "editing one field keeps outside changes to others")
+    let second = try store.addTask(projectID: web.id, title: "second")
+    check(ui.drop([second.id], on: .todo, before: store.task(task.id), in: store) && store.column(.todo, in: web.id).map(\.id) == [second.id, task.id], "dropping a task on another puts it first")
+    check(ui.drop([second.id], on: .done, in: store) && store.task(second.id)?.status == .done, "dropping a task on a column moves it")
+    check(!ui.drop([task.id], on: .todo, before: task, in: store) && !ui.drop(["text"], on: .todo, in: store) && !ui.drop([], on: .todo, in: store) && ui.errorMessage == nil, "a drop that means nothing is ignored")
+    try store.deleteTask(task.id)
+    title.wrappedValue = "d"
+    check(title.wrappedValue == "a" && ui.errorMessage == nil && store.task(task.id) == nil, "typing in a task that was just deleted is harmless")
+    try store.deleteProject(other.id)
+    ui.keepValidProject(in: store)
+    check(ui.projectID == web.id, "deleting the open project opens another")
+
+    check(Set([UI.Sheet.newProject, .renameProject(web), .newTask(.todo, specID: nil), .importSpecs([], projectID: web.id)].map(\.id)).count == 4, "windows are told apart")
+    check(SpecboardApp.dataDirectory(environment: ["SPECBOARD_DATA_DIR": "/x"]).path == "/x" && SpecboardApp.dataDirectory(environment: [:]).path.hasSuffix("Application Support/Specboard"), "data folder")
+}
+
+/// Forms while they are filled in.
+@MainActor
+func checkDrafts(in dir: URL) throws {
+    let store = try Store(directory: dir.appendingPathComponent("drafts"))
+    try store.addProject(name: "Web", key: "WEB")
+    var draft = ProjectDraft()
+    check(draft.keyProblem(in: store) == nil, "an empty form shows no problem")
+    draft.name = " Web "
+    draft.suggestKey(from: store)
+    check(draft.trimmedName == "Web" && draft.key == "WEB2" && draft.keyProblem(in: store) == nil, "the key follows the name")
+    draft.write(key: "web")
+    draft.name = "Another"
+    draft.suggestKey(from: store)
+    check(draft.key == "WEB" && draft.keyProblem(in: store) == "The key WEB is already in use.", "a key that was written stays, and a taken one is reported")
+    draft.write(key: "עברית")
+    check(draft.key.isEmpty && draft.keyProblem(in: store) != nil, "a missing key is reported")
+
+    func file(_ title: String, _ body: String? = "") -> SpecImport.File { .init(id: title, title: title, location: "", body: body, problem: body == nil ? "x" : nil) }
+    var selection = ImportSelection(files: [file("new"), file("old"), file("bad", nil)], existingTitles: ["old"])
+    check(selection.chosen.map(\.title) == ["new"], "new files start checked, existing ones don't")
+    selection.choose(selection.files[1], true)
+    selection.existingTitles = ["old", "new"]
+    check(selection.chosen.map(\.title) == ["old"], "a choice stays when the project changes")
+    selection.chooseAll(true)
+    let all = selection.chosen.map(\.title)
+    selection.chooseAll(false)
+    check(all == ["new", "old"] && selection.chosen.isEmpty, "select all skips unreadable files; select none")
+
+    var labels = LabelsDraft()
+    let kept = "ui, עיצוב ,".indices.allSatisfy { let text = String("ui, עיצוב ,"[...$0]), written = labels.write(text); return labels.text(for: written) == text }
+    check(kept && labels.write("ui, עיצוב ,") == ["ui", "עיצוב"] && labels.text(for: ["api", "x"]) == "api, x", "labels keep the typed text until they change elsewhere")
+}
+
+/// Hebrew and English on the right side.
+@MainActor
+func checkDirections() {
+    check("שלום x\nhello".bidi == "\u{200F}שלום x\n\u{200E}hello" && "12".bidi == "\u{200E}12", "direction marks for each line")
+    check("שלום".isolated == "\u{2067}שלום\u{2069}" && "hi".isolated == "\u{2066}hi\u{2069}", "text inside a sentence is isolated")
+    check("let a = 1\n// הערה".codeBidi == "let a = 1\n\u{200E}// הערה", "code is marked only where it has Hebrew")
+    let rows = MarkdownLayout.rows(of: "hello\nשלום\nעוד\n\n- one\n- שתיים\n\nend\n\n---\n```\nקוד\n```\n| שם |\n\n> 12")
+    check(rows.map(\.block) == [.paragraph("hello"), .paragraph("שלום\nעוד"), .bullet(indent: 0, marker: "•", text: "one"), .bullet(indent: 0, marker: "•", text: "שתיים"),
+        .paragraph("end"), .rule, .code("קוד"), .table([["שם"]]), .quote("12")], "Hebrew and English lines are separate paragraphs")
+    check(rows.map(\.rtl) == [false, true, true, true, false, false, false, true, true], "a list keeps one side, code is left to right, the rest follows its text")
+    check(MarkdownLayout.rows(of: "- a\n- b\n\n# x").map(\.rtl) == [false, false, false] && MarkdownLayout.rows(of: "").isEmpty, "an English document is left to right")
+}
+
+/// The Markdown editor, with text changing from both sides.
+@MainActor
+func checkEditor() {
+    var saved = ""
+    let editor = BidiEditor(text: Binding(get: { saved }, set: { saved = $0 }), label: "x"), coordinator = editor.makeCoordinator()
+    let view = NSTextView(usingTextLayoutManager: false), undo = UndoManager()
+    final class Delegate: NSObject, NSTextViewDelegate {
+        let next: BidiEditor.Coordinator, undo: UndoManager
+        init(_ next: BidiEditor.Coordinator, _ undo: UndoManager) { (self.next, self.undo) = (next, undo) }
+        func textDidChange(_ n: Notification) { next.textDidChange(n) }
+        func textViewDidChangeSelection(_ n: Notification) { next.textViewDidChangeSelection(n) }
+        func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool { next.textView(v, doCommandBy: s) }
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
+    }
+    let delegate = Delegate(coordinator, undo)
+    view.delegate = delegate
+    view.allowsUndo = true
+    func type(_ text: String) { view.insertText(text, replacementRange: view.selectedRange()) }
+    func style(at place: Int) -> NSParagraphStyle? { view.textStorage?.attribute(.paragraphStyle, at: place, effectiveRange: nil) as? NSParagraphStyle }
+    func font(at place: Int) -> NSFont? { view.textStorage?.attribute(.font, at: place, effectiveRange: nil) as? NSFont }
+
+    type("# כותרת\nhello\n```\nקוד\n```\n")
+    let text = view.string as NSString
+    check(saved == view.string, "typing is saved")
+    check(style(at: 0)?.alignment == .right && style(at: 0)?.baseWritingDirection == .rightToLeft && style(at: text.range(of: "hello").location)?.alignment == .left
+        && style(at: text.range(of: "קוד").location)?.baseWritingDirection == .leftToRight, "each line has its own side")
+    check(font(at: 0)?.pointSize == 20 && font(at: text.range(of: "קוד").location)?.isFixedPitch == true && font(at: text.range(of: "hello").location)?.pointSize == 14, "headings and code look different")
+
+    func pressReturn(after line: String) -> String {
+        view.string = line
+        view.setSelectedRange(NSRange(location: (line as NSString).length, length: 0))
+        if !coordinator.textView(view, doCommandBy: #selector(NSResponder.insertNewline(_:))) { return "default" }
+        return view.string
+    }
+    check(pressReturn(after: "- [x] א") == "- [x] א\n- [ ] " && pressReturn(after: "9. a") == "9. a\n10. " && pressReturn(after: "a\n- ") == "a\n" && pressReturn(after: "a") == "default", "Return continues and ends lists")
+    view.string = "- a"
+    view.setSelectedRange(NSRange(location: 0, length: 2))
+    check(!coordinator.textView(view, doCommandBy: #selector(NSResponder.insertNewline(_:))) && !coordinator.textView(view, doCommandBy: #selector(NSResponder.insertTab(_:))), "other keys work as usual")
+
+    /// Where the marked place (|) ends up when the text changes elsewhere.
+    func caret(_ before: String, _ after: String) -> String {
+        let place = (before as NSString).range(of: "|").location
+        view.string = before.replacingOccurrences(of: "|", with: "")
+        view.setSelectedRange(NSRange(location: place, length: 0))
+        view.replaceChangedPart(with: after)
+        return (view.string as NSString).replacingCharacters(in: view.selectedRange(), with: "|")
+    }
+    check(caret("one tw|o", "zero one two") == "zero one tw|o" && caret("on|e two", "one two three") == "on|e two three" && caret("one tw|o three", "one three") == "one t|hree"
+        && caret("|", "חדש") == "|חדש" && caret("a|b", "") == "|", "an outside change keeps the caret in its place")
+    check(caret("😀|", "😁") == "😁|" && caret("a😀b|", "a😁b") == "a😁b|" && saved == "a😁b", "an outside change never cuts an emoji")
+    view.string = "one two"
+    undo.removeAllActions()
+    view.replaceChangedPart(with: "one 2 two")
+    undo.undo()
+    let undone = view.string
+    undo.redo()
+    check(undone == "one two" && view.string == "one 2 two" && saved == view.string, "an outside change can be undone")
+}
+
+/// The real windows, kept off screen: typing reaches the store, and outside changes reach the fields.
+@MainActor
+func checkWindows(in dir: URL) throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+    let suite = "specboard-check-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = try Store(directory: dir.appendingPathComponent("windows")), ui = UI(log: .disabled, defaults: defaults)
+    func open(_ view: some View) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 748), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.environmentObject(store).environmentObject(ui))
+        window.layoutIfNeeded()
+        return window
+    }
+    func views<T: NSView>(_ type: T.Type, in view: NSView?) -> [T] { view.map { ($0 as? T).map { [$0] } ?? $0.subviews.flatMap { views(type, in: $0) } } ?? [] }
+    func field(_ prompt: String, in window: NSWindow) -> BidiField.Field? {
+        var found: BidiField.Field?
+        wait(3, until: { window.layoutIfNeeded(); found = views(BidiField.Field.self, in: window.contentView).first { $0.placeholderString == prompt }; return found != nil })
+        // A field with autofocus takes the focus a moment after it appears.
+        wait(0.1)
+        return found
+    }
+    /// Types letter by letter, as a person does. False if the field stopped being edited on the way.
+    @discardableResult
+    func type(_ text: String, in field: BidiField.Field?) -> Bool {
+        guard let field, let window = field.window else { return false }
+        if field.currentEditor() == nil { window.makeFirstResponder(field) }
+        guard let editor = field.currentEditor() as? NSTextView else { return false }
+        editor.moveToEndOfDocument(nil)
+        for letter in text {
+            guard field.currentEditor() === editor else { return false }
+            editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
+            wait(0.02)
+        }
+        return field.currentEditor() === editor
+    }
+    func pressReturn(in field: BidiField.Field?) -> Bool {
+        guard let field, let editor = field.currentEditor() as? NSTextView else { return false }
+        return field.delegate?.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) ?? false
+    }
+
+    let newProject = open(ProjectForm(existing: nil)), name = field("For example: Website redesign", in: newProject)
+    newProject.makeFirstResponder(name)
+    check(pressReturn(in: name) && store.projects.isEmpty, "an empty project name isn't accepted")
+    func side(_ field: BidiField.Field?) -> NSTextAlignment? { (field?.currentEditor() as? NSTextView)?.alignment ?? field?.alignment }
+    let stayed = type("אתר", in: name), hebrew = side(name)
+    let editor = name?.currentEditor() as? NSTextView
+    editor?.selectAll(nil)
+    editor?.insertText("", replacementRange: NSRange(location: NSNotFound, length: 0))
+    let english = type("Web", in: name) ? side(name) : nil
+    editor?.selectAll(nil)
+    editor?.insertText("", replacementRange: NSRange(location: NSNotFound, length: 0))
+    check(stayed && hebrew == .right && english == .left && type("אתר Web", in: name) && name?.stringValue == "אתר Web", "a field changes side while typing, without losing a letter")
+    wait(2, until: { views(NSTextField.self, in: newProject.contentView).contains { $0.stringValue == "WEB" } })
+    newProject.makeFirstResponder(nil)
+    check(name?.alignment == .right && name?.baseWritingDirection == .rightToLeft, "a Hebrew field stays on the right after typing")
+    newProject.makeFirstResponder(name)
+    check(pressReturn(in: name) && store.projects.map(\.name) == ["אתר Web"] && ui.projectID == store.projects.first?.id, "Return creates the project and opens it")
+    guard let project = store.projects.first else { return }
+    let rename = open(ProjectForm(existing: project)), newName = field("For example: Website redesign", in: rename)
+    wait(2, until: { newName?.stringValue == "אתר Web" })
+    type("2", in: newName)
+    check(pressReturn(in: newName) && store.projects[0].name == "אתר Web2", "renaming a project")
+
+    let newTask = open(NewTaskForm(status: .inProgress, specID: nil)), taskTitle = field("What needs to be done?", in: newTask)
+    type("כפתור", in: taskTitle)
+    check(pressReturn(in: taskTitle) && store.tasks.first?.title == "כפתור" && store.tasks.first?.status == .inProgress && ui.taskID == store.tasks.first?.id, "Return creates the task and opens it")
+    guard let task = store.tasks.first else { return }
+
+    let main = open(RootView()), title = field("Title", in: main), labels = field("For example: design, research", in: main)
+    check(type(" כניסה", in: title) && type("ui, עיצוב ,", in: labels), "typing in an open task never leaves the field")
+    check(store.task(task.id)?.title == "כפתור כניסה" && store.task(task.id)?.labels == ["ui", "עיצוב"] && labels?.stringValue == "ui, עיצוב ,", "typing in an open task is saved")
+    title?.stringValue = "a\nb"
+    title.map { $0.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: $0)) }
+    check(store.task(task.id)?.title == "a b", "a pasted title becomes one line")
+    var outside = store.task(task.id)!
+    (outside.title, outside.labels) = ("English", ["api"])
+    try store.update(outside)
+    check(wait(2, until: { main.layoutIfNeeded(); return title?.stringValue == "English" && labels?.stringValue == "api" }) && side(title) == .left, "an outside change shows in an open task")
+
+    let spec = try store.addSpec(projectID: project.id, title: "מפרט", body: "א")
+    ui.show(spec)
+    var body: NSTextView?
+    wait(3, until: { main.layoutIfNeeded(); body = views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.string == "א" }; return body != nil })
+    body?.insertText("ב", replacementRange: NSRange(location: 1, length: 0))
+    var edited = store.spec(spec.id)!
+    check(edited.body == "אב", "typing in an open spec is saved")
+    edited.body = "חדש אב"
+    try store.update(edited)
+    check(wait(2, until: { main.layoutIfNeeded(); return body?.string == "חדש אב" }), "an outside change shows in an open spec")
+    try store.deleteProject(project.id)
+    check(wait(2, until: { main.layoutIfNeeded(); return ui.projectID == nil }) && ui.errorMessage == nil, "deleting everything that is open is harmless")
+
+    for appearance in Appearance.allCases { appearance.apply(); check(NSApp.appearance?.name == [.system: nil, .light: .aqua, .dark: .darkAqua][appearance]!, "appearance: \(appearance.label)") }
+}

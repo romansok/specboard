@@ -8,21 +8,17 @@ struct ImportForm: View {
     @Environment(\.dismiss) private var dismiss
     let urls: [URL]
     @ViewState var projectID: String
-    @ViewState private var result: SpecImport.Result?
-    /// Only the checkboxes the user changed; the rest follow `isNew`.
-    @ViewState private var choices: [String: Bool] = [:]
+    @ViewState private var reachedLimit = false
+    /// Nil until the files are read.
+    @ViewState private var selection: ImportSelection?
 
-    private var files: [SpecImport.File] { result?.files ?? [] }
-    private var chosen: [SpecImport.File] { files.filter(isChosen) }
+    private var files: [SpecImport.File] { selection?.files ?? [] }
+    private var chosen: [SpecImport.File] { selection?.chosen ?? [] }
 
-    private func isNew(_ file: SpecImport.File) -> Bool {
-        !store.specs.contains { $0.projectID == projectID && $0.title == file.title }
-    }
-    private func isChosen(_ file: SpecImport.File) -> Bool {
-        file.body != nil && (choices[file.id] ?? isNew(file))
-    }
-    private func setAll(_ on: Bool) {
-        choices = Dictionary(uniqueKeysWithValues: files.map { ($0.id, on) })
+    private var existingTitles: Set<String> { Set(store.specs(in: projectID).map(\.title)) }
+
+    private func select(from files: [SpecImport.File]) {
+        selection = ImportSelection(files: files, existingTitles: existingTitles)
     }
 
     var body: some View {
@@ -31,9 +27,10 @@ struct ImportForm: View {
             Picker("Project", selection: $projectID) {
                 ForEach(store.projects) { Text($0.name.bidi).tag($0.id) }
             }
-            .onChange(of: projectID) { choices = [:] }
+            .onChange(of: projectID) { if selection != nil { select(from: files) } }
+            .onChange(of: store.specs) { selection?.existingTitles = existingTitles }
 
-            if result == nil {
+            if selection == nil {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading files…").foregroundStyle(.secondary) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if files.isEmpty {
@@ -42,8 +39,8 @@ struct ImportForm: View {
                 HStack {
                     Text("\(chosen.count) of \(files.count) selected").foregroundStyle(.secondary).monospacedDigit()
                     Spacer()
-                    Button("Select All") { setAll(true) }
-                    Button("Select None") { setAll(false) }
+                    Button("Select All") { selection?.chooseAll(true) }
+                    Button("Select None") { selection?.chooseAll(false) }
                 }
                 .controlSize(.small)
                 ScrollView {
@@ -53,7 +50,7 @@ struct ImportForm: View {
                 }
                 .frame(maxHeight: .infinity)
                 .boxedEditor()
-                if result?.reachedLimit == true {
+                if reachedLimit {
                     Text("Only the first \(SpecImport.maxFiles) files are shown. Choose a smaller folder for the rest.")
                         .font(.callout).foregroundStyle(Theme.orange)
                 }
@@ -65,12 +62,14 @@ struct ImportForm: View {
         .task {
             let urls = urls
             let work = Task.detached { SpecImport.scan(urls) }
-            result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            reachedLimit = result.reachedLimit
+            select(from: result.files)
         }
     }
 
     private func row(_ file: SpecImport.File) -> some View {
-        Toggle(isOn: Binding(get: { isChosen(file) }, set: { choices[file.id] = $0 })) {
+        Toggle(isOn: Binding(get: { selection?.isChosen(file) ?? false }, set: { selection?.choose(file, $0) })) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.title.bidi).lineLimit(1).truncationMode(.middle)
@@ -78,7 +77,7 @@ struct ImportForm: View {
                 }
                 Spacer()
                 if let problem = file.problem { Pill(text: problem, color: Theme.red) }
-                else if !isNew(file) { Pill(text: "Already in project", color: Theme.orange) }
+                else if selection?.isNew(file) == false { Pill(text: "Already in project", color: Theme.orange) }
             }
             .contentShape(Rectangle())
         }
@@ -91,9 +90,6 @@ struct ImportForm: View {
         let new = ui.attempt { try store.importSpecs(chosen, into: projectID) }
         dismiss()
         guard let first = new?.first else { return }
-        ui.projectID = projectID
-        ui.tab = .specs
-        ui.search = ""
-        ui.specID = first.id
+        ui.show(first)
     }
 }

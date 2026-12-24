@@ -56,7 +56,9 @@ public enum SpecImport {
 
     private static func read(_ url: URL, location: String) -> File {
         // File systems may store accented letters split in two, which would break comparing titles.
+        // File names can even hold line breaks, and a title is one line.
         let title = url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
+            .split(whereSeparator: \.isNewline).joined(separator: " ")
         func file(_ body: String?, _ problem: String?) -> File {
             File(id: url.standardizedFileURL.path, title: title, location: location, body: body, problem: problem)
         }

@@ -190,16 +190,25 @@ struct BidiField: NSViewRepresentable {
             return super.becomeFirstResponder()
         }
 
+        override func textDidEndEditing(_ notification: Notification) {
+            super.textDidEndEditing(notification)
+            applyDirection()
+        }
+
+        /// While editing, the shared field editor draws the text, so only it is changed:
+        /// setting these on the field itself would end the editing in the middle of a word.
         func applyDirection() {
             let rtl = Markdown.isRTL(stringValue) ?? false
             let direction: NSWritingDirection = rtl ? .rightToLeft : .leftToRight
             let side: NSTextAlignment = rtl ? .right : .left
-            if baseWritingDirection != direction { baseWritingDirection = direction }
-            if alignment != side { alignment = side }
-            // While editing, the shared field editor draws the text and needs the same settings.
-            guard let editor = currentEditor() as? NSTextView, !editor.hasMarkedText() else { return }
-            if editor.baseWritingDirection != direction { editor.baseWritingDirection = direction }
-            if editor.alignment != side { editor.alignment = side }
+            if let editor = currentEditor() as? NSTextView {
+                guard !editor.hasMarkedText() else { return }
+                if editor.baseWritingDirection != direction { editor.baseWritingDirection = direction }
+                if editor.alignment != side { editor.alignment = side }
+            } else {
+                if baseWritingDirection != direction { baseWritingDirection = direction }
+                if alignment != side { alignment = side }
+            }
         }
     }
 
@@ -225,7 +234,7 @@ struct BidiField: NSViewRepresentable {
     }
 }
 
-private extension NSTextView {
+extension NSTextView {
     /// Applies text that changed elsewhere, such as through the API, as a normal edit of only the part that differs.
     /// Undo keeps working, and the insertion point stays where the user is typing.
     func replaceChangedPart(with text: String) {

@@ -8,7 +8,7 @@ struct MarkdownView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(MarkdownLayout.rows(of: source).enumerated()), id: \.offset) { _, row in
                     BlockView(block: row.block, onToggle: onToggle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .environment(\.layoutDirection, row.rtl ? .rightToLeft : .leftToRight)
@@ -18,9 +18,12 @@ struct MarkdownView: View {
             .padding(16)
         }
     }
+}
 
+/// Decides which side each block of a document starts from.
+enum MarkdownLayout {
     /// Adjacent Hebrew and English lines become separate paragraphs, so each aligns to its own side.
-    private func splitByDirection(_ block: Block) -> [Block] {
+    private static func splitByDirection(_ block: Block) -> [Block] {
         guard case .paragraph(let text) = block else { return [block] }
         var groups: [(rtl: Bool, lines: [String])] = []
         for line in text.components(separatedBy: "\n") {
@@ -31,7 +34,7 @@ struct MarkdownView: View {
         return groups.map { .paragraph($0.lines.joined(separator: "\n")) }
     }
 
-    private var rows: [(block: Block, rtl: Bool)] {
+    static func rows(of source: String) -> [(block: Block, rtl: Bool)] {
         var previous = true
         var rows: [(block: Block, rtl: Bool)] = Markdown.parse(source).flatMap(splitByDirection).map { block in
             let text: String
@@ -66,7 +69,7 @@ private extension Block {
     }
 }
 
-private extension String {
+extension String {
     /// Keeps code lines left to right. Only lines with Hebrew get a mark, so other code copies unchanged.
     var codeBidi: String {
         components(separatedBy: "\n").map { Markdown.isRTL($0) == true ? "\u{200E}" + $0 : $0 }.joined(separator: "\n")

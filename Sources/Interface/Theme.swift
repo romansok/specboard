@@ -94,7 +94,7 @@ extension SpecStatus {
     }
 }
 
-extension Kind {
+extension TaskType {
     var icon: String {
         switch self {
         case .task: "checkmark.square"

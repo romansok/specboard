@@ -14,71 +14,11 @@ public enum Block: Equatable {
 
 public enum Markdown {
     public static func parse(_ source: String) -> [Block] {
-        let lines = source.components(separatedBy: "\n")
-        var blocks: [Block] = []
-        var paragraph: [String] = []
-        var i = 0
-        func flush() {
-            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
-            paragraph = []
-        }
-        while i < lines.count {
-            let line = lines[i]
-            let text = line.trimmingCharacters(in: .whitespaces)
-            let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) } / 2
-            let hashes = text.prefix { $0 == "#" }.count
-            if text.hasPrefix("```") {
-                flush()
-                var code: [String] = []
-                i += 1
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    code.append(lines[i]); i += 1
-                }
-                blocks.append(.code(code.joined(separator: "\n")))
-            } else if text.isEmpty {
-                flush()
-            } else if (1...6).contains(hashes), text.dropFirst(hashes).first == " " {
-                flush()
-                blocks.append(.heading(hashes, text.dropFirst(hashes).trimmingCharacters(in: .whitespaces)))
-            } else if ["---", "***", "___"].contains(text) {
-                flush(); blocks.append(.rule)
-            } else if let box = checkbox(line) {
-                flush()
-                blocks.append(.check(indent: indent, done: box.done, text: box.text, line: i))
-            } else if ["- ", "* ", "+ "].contains(where: { text.hasPrefix($0) }) || text == "-" {
-                flush()
-                blocks.append(.bullet(indent: indent, marker: "•", text: text.dropFirst().trimmingCharacters(in: .whitespaces)))
-            } else if let m = text.range(of: #"^\d+[.)] "#, options: .regularExpression) {
-                flush()
-                blocks.append(.bullet(indent: indent, marker: text[m].trimmingCharacters(in: .whitespaces), text: String(text[m.upperBound...])))
-            } else if text.hasPrefix(">") {
-                flush()
-                blocks.append(.quote(text.dropFirst().trimmingCharacters(in: .whitespaces)))
-            } else if text.hasPrefix("|") {
-                flush()
-                var rows: [[String]] = []
-                while i < lines.count {
-                    let row = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard row.hasPrefix("|") else { break }
-                    if !row.allSatisfy({ "|-: ".contains($0) }) {
-                        var inner = row.dropFirst()
-                        if inner.last == "|" { inner = inner.dropLast() }
-                        rows.append(inner.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) })
-                    }
-                    i += 1
-                }
-                if !rows.isEmpty { blocks.append(.table(rows)) }
-                continue
-            } else {
-                paragraph.append(text)
-            }
-            i += 1
-        }
-        flush()
-        return blocks
+        var parser = BlockParser(source)
+        return parser.parse()
     }
 
-    private static func checkbox(_ line: String) -> (done: Bool, text: String)? {
+    static func checkbox(_ line: String) -> (done: Bool, text: String)? {
         let text = line.trimmingCharacters(in: .whitespaces)
         guard let m = text.range(of: #"^[-*+] \[[ xX]\]"#, options: .regularExpression) else { return nil }
         return (!text[m].contains("[ ]"), text[m.upperBound...].trimmingCharacters(in: .whitespaces))
@@ -133,5 +73,113 @@ public enum Markdown {
             return marker.replacingCharacters(in: d, with: String(n + 1))
         }
         return marker.replacingOccurrences(of: #"\[[xX]\]"#, with: "[ ]", options: .regularExpression)
+    }
+}
+
+/// Goes over the lines once. Each `read` method handles the lines of one block and stops at the line after it.
+private struct BlockParser {
+    private let lines: [String]
+    private var next = 0
+    private var blocks: [Block] = []
+    private var paragraph: [String] = []
+
+    init(_ source: String) { lines = source.components(separatedBy: "\n") }
+
+    mutating func parse() -> [Block] {
+        while next < lines.count {
+            let text = trimmed(next)
+            if isFence(text) {
+                readCode()
+            } else if text.hasPrefix("|") {
+                readTable()
+            } else {
+                readLine(text)
+            }
+        }
+        endParagraph()
+        return blocks
+    }
+
+    private func trimmed(_ line: Int) -> String { lines[line].trimmingCharacters(in: .whitespaces) }
+    private func isFence(_ text: String) -> Bool { text.hasPrefix("```") }
+
+    private mutating func add(_ block: Block) {
+        endParagraph()
+        blocks.append(block)
+    }
+
+    private mutating func endParagraph() {
+        if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
+        paragraph = []
+    }
+
+    private mutating func readLine(_ text: String) {
+        if text.isEmpty {
+            endParagraph()
+        } else if let block = singleLineBlock(text) {
+            add(block)
+        } else {
+            paragraph.append(text)
+        }
+        next += 1
+    }
+
+    /// A block that takes exactly one line, or nil when the line is part of a paragraph.
+    private func singleLineBlock(_ text: String) -> Block? {
+        if let heading = heading(text) { return heading }
+        if ["---", "***", "___"].contains(text) { return .rule }
+        if let item = listItem(text) { return item }
+        if text.hasPrefix(">") { return .quote(text.dropFirst().trimmingCharacters(in: .whitespaces)) }
+        return nil
+    }
+
+    private func heading(_ text: String) -> Block? {
+        let level = text.prefix { $0 == "#" }.count
+        guard (1...6).contains(level), text.dropFirst(level).first == " " else { return nil }
+        return .heading(level, text.dropFirst(level).trimmingCharacters(in: .whitespaces))
+    }
+
+    private func listItem(_ text: String) -> Block? {
+        let line = lines[next]
+        let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) } / 2
+        if let box = Markdown.checkbox(line) {
+            return .check(indent: indent, done: box.done, text: box.text, line: next)
+        }
+        if ["- ", "* ", "+ "].contains(where: text.hasPrefix) || text == "-" {
+            return .bullet(indent: indent, marker: "•", text: text.dropFirst().trimmingCharacters(in: .whitespaces))
+        }
+        if let number = text.range(of: #"^\d+[.)] "#, options: .regularExpression) {
+            return .bullet(indent: indent, marker: text[number].trimmingCharacters(in: .whitespaces), text: String(text[number.upperBound...]))
+        }
+        return nil
+    }
+
+    private mutating func readCode() {
+        var code: [String] = []
+        next += 1
+        while next < lines.count, !isFence(trimmed(next)) {
+            code.append(lines[next])
+            next += 1
+        }
+        next += 1
+        add(.code(code.joined(separator: "\n")))
+    }
+
+    private mutating func readTable() {
+        var rows: [[String]] = []
+        while next < lines.count, trimmed(next).hasPrefix("|") {
+            let row = trimmed(next)
+            let isSeparator = row.allSatisfy { "|-: ".contains($0) }
+            if !isSeparator { rows.append(cells(row)) }
+            next += 1
+        }
+        endParagraph()
+        if !rows.isEmpty { add(.table(rows)) }
+    }
+
+    private func cells(_ row: String) -> [String] {
+        var inner = row.dropFirst()
+        if inner.last == "|" { inner = inner.dropLast() }
+        return inner.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }

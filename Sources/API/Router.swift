@@ -1,6 +1,25 @@
 import Core
 import Foundation
 
+/// The addresses of the API.
+private enum Route {
+    case root, projects, project(String), tasks(project: String), specs(project: String), task(String), spec(String)
+
+    init?(_ path: [String]) {
+        guard path.first == "v1" else { return nil }
+        switch path.count {
+        case 1: self = .root
+        case 2 where path[1] == "projects": self = .projects
+        case 3 where path[1] == "projects": self = .project(path[2])
+        case 3 where path[1] == "tasks": self = .task(path[2])
+        case 3 where path[1] == "specs": self = .spec(path[2])
+        case 4 where path[1] == "projects" && path[3] == "tasks": self = .tasks(project: path[2])
+        case 4 where path[1] == "projects" && path[3] == "specs": self = .specs(project: path[2])
+        default: return nil
+        }
+    }
+}
+
 /// Turns requests into changes on the same `Store` the windows show, so the app updates by itself.
 @MainActor
 public struct Router {
@@ -26,42 +45,45 @@ public struct Router {
     }
 
     private func route(_ request: Request) throws -> Response {
-        let path = request.path
-        guard path.first == "v1" else { return unknownPath }
-        let id = path.count > 2 ? path[2] : ""
-        switch (path.count, path.count > 1 ? path[1] : "", path.count > 3 ? path[3] : "") {
-        case (1, _, _):
+        switch Route(request.path) {
+        case .root:
             return try methods(request, ["GET": { ok(["app": "Specboard", "version": 1]) }])
-        case (2, "projects", _):
+        case .projects:
             return try methods(request, ["GET": { ok(store.projects.map(store.json)) }, "POST": { try createProject(request) }])
-        case (3, "projects", _):
+        case .project(let ref):
             return try methods(request, [
-                "GET": { ok(store.json(try project(id))) },
-                "PATCH": { try editProject(try project(id), request) },
-                "DELETE": { try store.deleteProject(try project(id).id); return Response(status: 204) },
+                "GET": { ok(store.json(try project(ref))) },
+                "PATCH": { try editProject(try project(ref), request) },
+                "DELETE": { try store.deleteProject(try project(ref).id); return deleted },
             ])
-        case (4, "projects", "tasks"):
-            return try methods(request, ["GET": { try listTasks(try project(id), request) }, "POST": { try createTask(try project(id), request) }])
-        case (4, "projects", "specs"):
-            return try methods(request, ["GET": { try listSpecs(try project(id), request) }, "POST": { try createSpec(try project(id), request) }])
-        case (3, "tasks", _):
+        case .tasks(let projectRef):
             return try methods(request, [
-                "GET": { ok(store.json(try task(id))) },
-                "PATCH": { try editTask(try task(id), request) },
-                "DELETE": { try store.deleteItem(try task(id).id); return Response(status: 204) },
+                "GET": { try listTasks(try project(projectRef), request) },
+                "POST": { try createTask(try project(projectRef), request) },
             ])
-        case (3, "specs", _):
+        case .specs(let projectRef):
             return try methods(request, [
-                "GET": { ok(store.json(try spec(id))) },
-                "PATCH": { try editSpec(try spec(id), request) },
-                "DELETE": { try store.deleteSpec(try spec(id).id); return Response(status: 204) },
+                "GET": { try listSpecs(try project(projectRef), request) },
+                "POST": { try createSpec(try project(projectRef), request) },
             ])
-        default:
-            return unknownPath
+        case .task(let ref):
+            return try methods(request, [
+                "GET": { ok(store.json(try task(ref))) },
+                "PATCH": { try editTask(try task(ref), request) },
+                "DELETE": { try store.deleteTask(try task(ref).id); return deleted },
+            ])
+        case .spec(let ref):
+            return try methods(request, [
+                "GET": { ok(store.json(try spec(ref))) },
+                "PATCH": { try editSpec(try spec(ref), request) },
+                "DELETE": { try store.deleteSpec(try spec(ref).id); return deleted },
+            ])
+        case nil:
+            return .error(404, "not_found", "There is nothing at this address.")
         }
     }
 
-    private var unknownPath: Response { .error(404, "not_found", "There is nothing at this address.") }
+    private var deleted: Response { Response(status: 204) }
     private func ok(_ json: Any) -> Response { Response(status: 200, json: json) }
 
     private func methods(_ request: Request, _ handlers: [String: () throws -> Response]) throws -> Response {
@@ -78,8 +100,8 @@ public struct Router {
         guard let match = store.project(ref) ?? store.projects.first(where: { $0.key == ref.uppercased() }) else { throw StoreError.notFound("project") }
         return match
     }
-    private func task(_ ref: String) throws -> Item {
-        guard let match = store.item(ref) ?? store.items.first(where: { store.key(for: $0) == ref.uppercased() }) else { throw StoreError.notFound("task") }
+    private func task(_ ref: String) throws -> BoardTask {
+        guard let match = store.task(ref) ?? store.tasks.first(where: { store.key(for: $0) == ref.uppercased() }) else { throw StoreError.notFound("task") }
         return match
     }
     private func spec(_ ref: String) throws -> Spec {
@@ -104,14 +126,14 @@ public struct Router {
 
     private func createProject(_ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["name", "key"])
-        let name = try fields.required("name")
+        let name = try fields.requiredTitle("name")
         let key = try fields.string("key") ?? store.suggestedKey(for: name)
         return Response(status: 201, json: store.json(try store.addProject(name: name, key: key)))
     }
 
     private func editProject(_ project: Project, _ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["name"])
-        if let name = try fields.line("name") { try store.renameProject(project.id, to: name) }
+        if let name = try fields.title("name") { try store.renameProject(project.id, to: name) }
         return ok(store.json(try self.project(project.id)))
     }
 
@@ -120,37 +142,34 @@ public struct Router {
     private func listTasks(_ project: Project, _ request: Request) throws -> Response {
         let filters = try filters(request, ["status", "specId", "search"])
         let statuses = try filters["status"].map { [try parseChoice($0, "status", \Status.rawValue)] } ?? Status.allCases
-        let items = statuses.flatMap { store.column($0, in: project.id, matching: filters["search"] ?? "") }
-        return ok(items.filter { filters["specId"] == nil || $0.specID == filters["specId"] }.map(store.json))
+        let tasks = statuses.flatMap { store.column($0, in: project.id, matching: filters["search"] ?? "") }
+        return ok(tasks.filter { filters["specId"] == nil || $0.specID == filters["specId"] }.map(store.json))
     }
 
     private func createTask(_ project: Project, _ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["title", "description", "status", "priority", "type", "labels", "specId"])
-        let item = try store.addItem(
-            projectID: project.id, title: fields.required("title"), body: fields.string("description") ?? "",
-            status: fields.choice("status", \.rawValue) ?? .todo, priority: fields.choice("priority", \.name) ?? .medium,
-            kind: fields.choice("type", \.rawValue) ?? .task, labels: fields.labels("labels") ?? "", specID: fields.nullable("specId") ?? nil)
-        return Response(status: 201, json: store.json(item))
+        let task = try store.addTask(
+            projectID: project.id, title: fields.requiredTitle("title"), description: fields.string("description") ?? "",
+            status: fields.choice("status", \.rawValue) ?? .todo, priority: fields.choice("priority", \.apiName) ?? .medium,
+            type: fields.choice("type", \.rawValue) ?? .task, labels: fields.strings("labels") ?? [], specID: fields.nullable("specId") ?? nil)
+        return Response(status: 201, json: store.json(task))
     }
 
-    private func editTask(_ task: Item, _ request: Request) throws -> Response {
+    private func editTask(_ task: BoardTask, _ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["title", "description", "status", "before", "priority", "type", "labels", "specId", "ifUpdatedAt"])
         try checkUnchanged(fields, since: task.updated)
-        var item = task
-        if let title = try fields.line("title") { item.title = title }
-        if let body = try fields.string("description") { item.body = body }
-        if let priority = try fields.choice("priority", \Priority.name) { item.priority = priority }
-        if let kind = try fields.choice("type", \Kind.rawValue) { item.kind = kind }
-        if let labels = try fields.labels("labels") { item.labels = labels }
-        if let specID = try fields.nullable("specId") { item.specID = specID }
+        var changed = task
+        if let title = try fields.title("title") { changed.title = title }
+        if let description = try fields.string("description") { changed.description = description }
+        if let priority = try fields.choice("priority", \Priority.apiName) { changed.priority = priority }
+        if let type = try fields.choice("type", \TaskType.rawValue) { changed.type = type }
+        if let labels = try fields.strings("labels") { changed.labels = labels }
+        if let specID = try fields.nullable("specId") { changed.specID = specID }
         let status = try fields.choice("status", \Status.rawValue) ?? task.status
         let before = try fields.nullable("before")
         let target = try before.flatMap { $0 }.map(self.task)
-        if let target, target.projectID != task.projectID || target.status != status || target.id == task.id {
-            throw StoreError.invalid("\"before\" must be another task in the same project and column.")
-        }
         try store.atomically {
-            try store.update(item)
+            try store.update(changed)
             if status != task.status || before != nil { try store.move(task.id, to: status, before: target?.id) }
         }
         return ok(store.json(try self.task(task.id)))
@@ -167,7 +186,7 @@ public struct Router {
 
     private func createSpec(_ project: Project, _ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["title", "body", "status"])
-        let spec = try store.addSpec(projectID: project.id, title: fields.required("title"), body: fields.string("body") ?? Spec.template,
+        let spec = try store.addSpec(projectID: project.id, title: fields.requiredTitle("title"), body: fields.string("body") ?? Spec.template,
                                      status: fields.choice("status", \.rawValue) ?? .draft)
         return Response(status: 201, json: store.json(spec))
     }
@@ -176,7 +195,7 @@ public struct Router {
         let fields = try Fields(request.body, allowed: ["title", "body", "status", "ifUpdatedAt"])
         try checkUnchanged(fields, since: spec.updated)
         var changed = spec
-        if let title = try fields.line("title") { changed.title = title }
+        if let title = try fields.title("title") { changed.title = title }
         if let body = try fields.string("body") { changed.body = body }
         if let status = try fields.choice("status", \SpecStatus.rawValue) { changed.status = status }
         try store.update(changed)

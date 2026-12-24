@@ -19,7 +19,7 @@ public enum Priority: Int, CaseIterable, Identifiable {
     public var label: String { ["Low", "Medium", "High", "Urgent"][rawValue] }
 }
 
-public enum Kind: String, CaseIterable, Identifiable {
+public enum TaskType: String, CaseIterable, Identifiable {
     case task, feature, bug, research
     public var id: String { rawValue }
     public var label: String {
@@ -56,23 +56,27 @@ public struct Project: Identifiable, Equatable {
     }
 }
 
-public struct Item: Identifiable, Equatable {
+/// A task on the board. Not called `Task`, which is Swift's own name for concurrent work.
+public struct BoardTask: Identifiable, Equatable {
     public let id: String
     public let projectID: String
     public let number: Int
     public var title: String
-    public var body: String
+    public var description: String
     public var status: Status
     public var priority: Priority
-    public var kind: Kind
-    public var labels: String          // comma separated
+    public var type: TaskType
+    public var labels: [String]
     public var specID: String?
     public var position: Int
     public let created: Date
     public var updated: Date
 
-    public var labelList: [String] {
-        labels.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    /// The labels as one line of text, the way they are typed and saved.
+    public var labelText: String { labels.joined(separator: ", ") }
+
+    public static func labels(from text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }
 
@@ -87,6 +91,9 @@ public struct Spec: Identifiable, Equatable {
 
     /// The spec as a Markdown file, with its title as the first heading.
     public var markdown: String { "# \(title)\n\n\(body)\n" }
+
+    /// A name for the Markdown file. A slash would make it a folder.
+    public var fileName: String { title.replacingOccurrences(of: "/", with: "-") + ".md" }
 
     public static let template = """
     ## מטרה

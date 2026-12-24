@@ -59,11 +59,7 @@ private struct SpecEditor: View {
     let spec: Spec
 
     private func field<T>(_ path: WritableKeyPath<Spec, T>) -> Binding<T> {
-        Binding(get: { (store.spec(spec.id) ?? spec)[keyPath: path] }, set: {
-            guard var copy = store.spec(spec.id) else { return }
-            copy[keyPath: path] = $0
-            ui.attempt { try store.update(copy) }
-        })
+        ui.field(path, of: spec, current: { store.spec(spec.id) }, save: store.update)
     }
 
     var body: some View {
@@ -82,8 +78,7 @@ private struct SpecEditor: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Menu {
                     Button("Copy as Markdown") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(spec.markdown, forType: .string)
+                        NSPasteboard.general.copy(spec.markdown)
                     }
                     Button("Export as Markdown…", action: export)
                     Divider()
@@ -106,37 +101,37 @@ private struct SpecEditor: View {
             .frame(maxHeight: .infinity)
             .background(Theme.page)
             Divider()
-            linkedItems
+            linkedTasks
         }
         .confirmationDialog("Delete the spec \"\(spec.title.isolated)\"?", isPresented: $confirming) {
             Button("Delete Spec", role: .destructive) { ui.attempt { try store.deleteSpec(spec.id) } }
         } message: { Text("You can't undo this. Linked tasks will stay on the board.") }
     }
 
-    private var linkedItems: some View {
-        let items = store.items(linkedTo: spec.id)
+    private var linkedTasks: some View {
+        let tasks = store.tasks(linkedTo: spec.id)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Linked tasks").font(.headline)
-                if !items.isEmpty {
-                    Text("\(items.filter { $0.status == .done }.count) of \(items.count) done").foregroundStyle(.secondary)
-                    ProgressView(value: Double(items.filter { $0.status == .done }.count), total: Double(items.count))
+                if !tasks.isEmpty {
+                    Text("\(tasks.filter { $0.status == .done }.count) of \(tasks.count) done").foregroundStyle(.secondary)
+                    ProgressView(value: Double(tasks.filter { $0.status == .done }.count), total: Double(tasks.count))
                         .frame(width: 120).accessibilityHidden(true)
                 }
                 Spacer()
-                Button { ui.sheet = .newItem(.todo, specID: spec.id) } label: { Label("Add Task", systemImage: "plus") }
+                Button { ui.sheet = .newTask(.todo, specID: spec.id) } label: { Label("Add Task", systemImage: "plus") }
             }
-            if !items.isEmpty {
+            if !tasks.isEmpty {
                 ScrollView {
                     VStack(spacing: 4) {
-                        ForEach(items) { item in
-                            Button { ui.search = ""; ui.itemID = item.id; ui.tab = .board } label: {
+                        ForEach(tasks) { task in
+                            Button { ui.show(task) } label: {
                                 HStack {
-                                    Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
-                                    Text(store.key(for: item)).foregroundStyle(.secondary)
-                                    Text(item.title.bidi).lineLimit(1)
+                                    Image(systemName: task.type.icon).foregroundStyle(task.type.color)
+                                    Text(store.key(for: task)).foregroundStyle(.secondary)
+                                    Text(task.title.bidi).lineLimit(1)
                                     Spacer()
-                                    Text(item.status.label).foregroundStyle(item.status.color)
+                                    Text(task.status.label).foregroundStyle(task.status.color)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -144,7 +139,7 @@ private struct SpecEditor: View {
                         }
                     }
                 }
-                .frame(height: min(CGFloat(items.count) * 22, 110))
+                .frame(height: min(CGFloat(tasks.count) * 22, 110))
             }
         }
         .padding(12)
@@ -153,7 +148,7 @@ private struct SpecEditor: View {
     private func export() {
         let panel = NSSavePanel()
         if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
-        panel.nameFieldStringValue = spec.title.replacingOccurrences(of: "/", with: "-") + ".md"
+        panel.nameFieldStringValue = spec.fileName
         guard panel.runModal() == .OK, let url = panel.url else { return }
         ui.attempt(failure: "The export failed") {
             try spec.markdown.write(to: url, atomically: true, encoding: .utf8)
