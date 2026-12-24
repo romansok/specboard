@@ -64,11 +64,7 @@ struct BidiEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let view = scroll.documentView as? NSTextView, view.string != text, !view.hasMarkedText() else { return }
-        let selection = view.selectedRange()
-        view.string = text
-        let length = (text as NSString).length
-        view.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
-        context.coordinator.style(view)
+        view.replaceChangedPart(with: text)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -226,5 +222,36 @@ struct BidiField: NSViewRepresentable {
             field.applyDirection()
             parent.text = field.stringValue
         }
+    }
+}
+
+private extension NSTextView {
+    /// Applies text that changed elsewhere, such as through the API, as a normal edit of only the part that differs.
+    /// Undo keeps working, and the insertion point stays where the user is typing.
+    func replaceChangedPart(with text: String) {
+        let old = string as NSString, new = text as NSString
+        let shared = min(old.length, new.length)
+        var start = 0
+        while start < shared, old.character(at: start) == new.character(at: start) { start += 1 }
+        var tail = 0
+        while tail < shared - start, old.character(at: old.length - 1 - tail) == new.character(at: new.length - 1 - tail) { tail += 1 }
+        // Never cut an emoji in half.
+        if start > 0, UTF16.isLeadSurrogate(old.character(at: start - 1)) { start -= 1 }
+        if tail > 0, UTF16.isTrailSurrogate(old.character(at: old.length - tail)) { tail -= 1 }
+        let range = NSRange(location: start, length: old.length - start - tail)
+        let part = new.substring(with: NSRange(location: start, length: new.length - start - tail))
+
+        // Worked out before the edit: `old` is a live view of the text and changes with it.
+        let selection = selectedRange(), growth = new.length - old.length
+        func moved(_ place: Int) -> Int {
+            place <= range.location ? place : place >= NSMaxRange(range) ? place + growth : range.location
+        }
+        let from = moved(selection.location), to = moved(NSMaxRange(selection))
+        breakUndoCoalescing()
+        guard shouldChangeText(in: range, replacementString: part) else { return }
+        textStorage?.replaceCharacters(in: range, with: part)
+        didChangeText()
+        breakUndoCoalescing()
+        setSelectedRange(NSRange(location: from, length: max(0, to - from)))
     }
 }

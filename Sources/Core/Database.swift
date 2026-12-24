@@ -11,12 +11,14 @@ enum SQLValue {
     var string: String { if case .text(let v) = self { v } else { "" } }
     var optionalString: String? { if case .text(let v) = self { v } else { nil } }
     var integer: Int { if case .int(let v) = self { v } else { 0 } }
-    var date: Date { if case .real(let v) = self { Date(timeIntervalSince1970: v) } else { Date(timeIntervalSince1970: 0) } }
+    /// Whole milliseconds, as `Store` creates them, so a record read back equals the one that was saved.
+    var date: Date { if case .real(let v) = self { Date(timeIntervalSince1970: (v * 1000).rounded() / 1000) } else { Date(timeIntervalSince1970: 0) } }
 }
 
 /// Minimal wrapper over the SQLite that ships with macOS.
 final class Database {
     private var handle: OpaquePointer?
+    private var depth = 0
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     init(path: String) throws {
@@ -74,13 +76,17 @@ final class Database {
         }
     }
 
+    /// Can be nested; everything is saved when the outermost transaction ends.
     func transaction(_ work: () throws -> Void) throws {
-        try run("BEGIN IMMEDIATE")
+        let outermost = depth == 0
+        try run(outermost ? "BEGIN IMMEDIATE" : "SAVEPOINT s\(depth)")
+        depth += 1
+        defer { depth -= 1 }
         do {
             try work()
-            try run("COMMIT")
+            try run(outermost ? "COMMIT" : "RELEASE s\(depth - 1)")
         } catch {
-            _ = try? run("ROLLBACK")
+            _ = try? run(outermost ? "ROLLBACK" : "ROLLBACK TO s\(depth - 1)")
             throw error
         }
     }

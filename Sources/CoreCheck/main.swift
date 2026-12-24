@@ -1,4 +1,5 @@
 // Checks the storage and Markdown code against a throwaway database. Run: swift run CoreCheck
+import API
 import Core
 import Foundation
 
@@ -124,6 +125,105 @@ try MainActor.assumeIsolated {
         && store.column(.todo, in: web.id, matching: "zzz").isEmpty, "task search")
     check(store.specs(in: web.id, matching: "כניסה").map(\.id) == [spec.id] && store.specs(in: other.id).isEmpty, "spec search")
     check(store.items(linkedTo: spec.id).map(\.id) == [task.id] && spec.markdown == "# Login\n\nכניסה\n", "linked tasks and Markdown export")
+}
+
+// The API: rules through the router, then real connections.
+try MainActor.assumeIsolated {
+    let folder = dir.appendingPathComponent("api")
+    let store = try Store(directory: folder)
+    let router = Router(store: store, accessKey: "k")
+    func call(_ method: String, _ path: String, _ body: Any? = nil, key: String = "k") -> (status: Int, json: Any?) {
+        let parts = URLComponents(string: "/v1/" + path)!
+        let query = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        let request = Request(method: method, path: parts.path.split(separator: "/").map(String.init), query: query,
+            headers: ["authorization": "Bearer \(key)"], body: body.map { try! JSONSerialization.data(withJSONObject: $0) } ?? Data())
+        let response = MainActor.assumeIsolated { router.respond(to: request) }
+        return (response.status, response.json)
+    }
+    func object(_ result: (status: Int, json: Any?)) -> [String: Any] { result.json as? [String: Any] ?? [:] }
+    func list(_ result: (status: Int, json: Any?)) -> [[String: Any]] { result.json as? [[String: Any]] ?? [] }
+    func titles(_ path: String) -> [String] { list(call("GET", path)).map { $0["title"] as! String } }
+
+    check(["", "K", "kk"].allSatisfy { call("GET", "projects", key: $0).status == 401 }, "API refuses a wrong key")
+    let web = call("POST", "projects", ["name": "Web"])
+    check(web.status == 201 && object(web)["key"] as? String == "WEB" && call("POST", "projects", ["name": "x", "key": "WEB"]).status == 409, "API creates projects")
+    check(object(call("PATCH", "projects/web", ["name": "אתר"]))["name"] as? String == "אתר" && store.projects[0].name == "אתר", "API renames by key")
+
+    let spec = object(call("POST", "projects/WEB/specs", ["title": "כניסה", "body": "א\n🚀", "status": "ready"]))
+    let specID = spec["id"] as! String
+    check(object(call("GET", "specs/\(specID)"))["body"] as? String == "א\n🚀" && list(call("GET", "projects/WEB/specs?search=כניסה&status=ready")).first?["body"] == nil, "API reads specs; lists leave out the text")
+
+    let made = call("POST", "projects/WEB/tasks", ["title": "a", "description": "d", "priority": "urgent", "type": "bug", "labels": ["x", "y"], "specId": specID])
+    let a = object(made)
+    check(made.status == 201 && a["key"] as? String == "WEB-1" && a["status"] as? String == "todo" && a["priority"] as? String == "urgent"
+        && a["labels"] as? [String] == ["x", "y"] && a["specId"] as? String == specID, "API creates a full task")
+    for title in ["b", "c"] { _ = call("POST", "projects/WEB/tasks", ["title": title]) }
+    _ = call("PATCH", "tasks/WEB-3", ["before": "WEB-1"])
+    check(titles("projects/WEB/tasks?status=todo") == ["c", "a", "b"], "API reorders")
+    _ = call("PATCH", "tasks/WEB-1", ["status": "todo"])
+    check(titles("projects/WEB/tasks") == ["c", "a", "b"], "setting the same status keeps the place")
+    let edited = object(call("PATCH", "tasks/WEB-1", ["status": "done", "title": "a2", "specId": NSNull()] as [String: Any]))
+    check(edited["status"] as? String == "done" && edited["title"] as? String == "a2" && edited["specId"] is NSNull && edited["description"] as? String == "d", "API edits only what was sent")
+    check(titles("projects/WEB/tasks?status=done&search=A2") == ["a2"] && titles("projects/WEB/tasks?specId=\(specID)").isEmpty, "API filters")
+
+    func byNumber(_ items: [Item]) -> [Item] { items.sorted { $0.number < $1.number } }
+    let before = (byNumber(store.items), store.specs, store.projects)
+    let bad: [(String, String, Any?)] = [
+        ("POST", "projects", ["name": " "]), ("POST", "projects", ["name": "x", "key": "a-b"]), ("POST", "projects", ["name": 5]), ("POST", "projects", [1]), ("POST", "projects", nil),
+        ("PATCH", "projects/WEB", ["key": "NEW"]), ("POST", "projects/WEB/tasks", [String: String]()), ("POST", "projects/WEB/tasks", ["title": "a\nb"]),
+        ("PATCH", "tasks/WEB-1", ["status": "Done"]), ("PATCH", "tasks/WEB-1", ["titel": "x"]), ("PATCH", "tasks/WEB-1", ["title": NSNull()]), ("PATCH", "tasks/WEB-1", ["labels": ["a,b"]]),
+        ("PATCH", "tasks/WEB-1", ["title": "changed", "before": "WEB-2"]), ("PATCH", "specs/\(specID)", ["title": ""]), ("GET", "projects/WEB/tasks?state=todo", nil), ("GET", "projects/WEB/tasks?status=x", nil),
+    ]
+    check(bad.allSatisfy { call($0.0, $0.1, $0.2).status == 400 }, "API refuses bad input")
+    check(["projects/NO", "tasks/WEB-9", "specs/x", "nothing", "projects/WEB/x", "tasks"].allSatisfy { call("GET", $0).status == 404 }
+        && call("PATCH", "tasks/WEB-1", ["specId": "x"]).status == 404 && call("PUT", "tasks/WEB-1").status == 405, "API reports unknown addresses and records")
+    check(before == (byNumber(store.items), store.specs, store.projects), "refused requests change nothing")
+
+    let stamp = object(call("GET", "specs/\(specID)"))["updatedAt"] as! String
+    let first = call("PATCH", "specs/\(specID)", ["body": "1", "ifUpdatedAt": stamp]), late = call("PATCH", "specs/\(specID)", ["body": "2", "ifUpdatedAt": stamp])
+    check(first.status == 200 && late.status == 409 && store.spec(specID)?.body == "1", "an edit based on an old version is refused")
+    let again = try Store(directory: folder)
+    check(object((200, Router(store: again, accessKey: "k").respond(to: Request(method: "GET", path: ["v1", "specs", specID], query: [:], headers: ["authorization": "Bearer k"], body: Data())).json))["updatedAt"] as? String
+        == object(first)["updatedAt"] as? String, "times read the same after a restart")
+    let kept = store.items
+    check(refusal { try store.atomically { try store.deleteItem(kept[0].id); try store.addSpec(projectID: "x") } } == .notFound("project")
+        && store.items.map(\.id).sorted() == kept.map(\.id).sorted(), "a failed group of changes is undone")
+
+    // Real connections
+    let server = Server(store: store), rival = Server(store: try Store(directory: dir.appendingPathComponent("rival")))
+    @MainActor func address(_ server: Server) -> URL? {
+        let limit = Date().addingTimeInterval(5)
+        while Date() < limit { if case .running(let url) = server.state { return url }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        return nil
+    }
+    func fetch(_ url: URL, _ method: String = "GET", _ body: Data? = nil, key: String) -> (Int, Data)? {
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        (request.httpMethod, request.httpBody) = (method, body)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        final class Box: @unchecked Sendable { var value: (Int, Data)?; var done = false }
+        let box = Box()
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            DispatchQueue.main.async { box.value = (response as? HTTPURLResponse).map { ($0.statusCode, data ?? Data()) }; box.done = true }
+        }.resume()
+        while !box.done { RunLoop.main.run(until: Date().addingTimeInterval(0.002)) }
+        return box.value
+    }
+    server.start(port: 0)
+    guard let url = address(server) else { check(false, "server starts"); return }
+    rival.start(port: UInt16(url.port!))
+    let other = address(rival)
+    check(other != nil && other?.port != url.port, "a taken port is replaced by a free one")
+    let mode = try FileManager.default.attributesOfItem(atPath: server.connectionFile.path)[.posixPermissions] as? Int
+    check(mode == 0o600 && Server(store: store).accessKey == server.accessKey && rival.accessKey != server.accessKey, "the key is private and stays the same")
+    check(fetch(url.appendingPathComponent("projects"), key: "no")?.0 == 401 && fetch(url.appendingPathComponent("projects"), key: rival.accessKey)?.0 == 401, "server checks the key")
+    let long = String(repeating: "שלום 🚀\n", count: 200_000)
+    let sent = try JSONSerialization.data(withJSONObject: ["body": long])
+    let saved = fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", sent, key: server.accessKey)
+    check(saved?.0 == 200 && store.spec(specID)?.body == long, "a \(sent.count / 1_000_000) MB spec arrives whole")
+    check(fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", Data(count: 10_500_000), key: server.accessKey).map { $0.0 == 413 } ?? true
+        && store.spec(specID)?.body == long, "an oversized body is refused")
+    check((1...100).allSatisfy { fetch(url.appendingPathComponent("projects/WEB/tasks"), "POST", Data("{\"title\":\"t\($0)\"}".utf8), key: server.accessKey)?.0 == 201 }
+        && Set(store.items.map(\.number)).count == store.items.count, "100 requests in a row")
 }
 
 let md = "# T\npara\nmore\n- x\n  - [ ] todo\n- [x] did\n1. one\n```\n# code\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n> q"

@@ -97,6 +97,21 @@ public final class Store: ObservableObject {
         return trimmed
     }
 
+    /// Makes several changes as one: if any of them throws, none is kept.
+    public func atomically(_ work: () throws -> Void) throws {
+        do { try db.transaction(work) } catch {
+            try reload()
+            throw error
+        }
+    }
+
+    /// The current time in whole milliseconds, always later than the previous change,
+    /// so comparing times tells whether a record was edited.
+    private func now(after previous: Date? = nil) -> Date {
+        func ms(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() }
+        return Date(timeIntervalSince1970: max(ms(Date()), previous.map { ms($0) + 1 } ?? 0) / 1000)
+    }
+
     // MARK: Projects
 
     public func project(_ id: String?) -> Project? { projects.first { $0.id == id } }
@@ -165,23 +180,23 @@ public final class Store: ObservableObject {
     }
 
     @discardableResult
-    public func addItem(projectID: String, title: String, status: Status = .todo, priority: Priority = .medium,
-                        kind: Kind = .task, specID: String? = nil) throws -> Item {
+    public func addItem(projectID: String, title: String, body: String = "", status: Status = .todo, priority: Priority = .medium,
+                        kind: Kind = .task, labels: String = "", specID: String? = nil) throws -> Item {
         let p = try index(of: projectID, in: projects, "project")
         let title = try required(title, "A task needs a title.")
         try checkLink(to: specID, in: projectID)
-        let now = Date()
+        let now = now()
         let position = (column(status, in: projectID).last?.position ?? -1) + 1
         let item = Item(id: UUID().uuidString, projectID: projectID, number: projects[p].nextNumber, title: title,
-                        body: "", status: status, priority: priority, kind: kind, labels: "", specID: specID,
+                        body: body, status: status, priority: priority, kind: kind, labels: labels, specID: specID,
                         position: position, created: now, updated: now)
         try db.transaction {
             try db.run("UPDATE projects SET next_number = next_number + 1 WHERE id=?", [.text(projectID)])
             try db.run("""
             INSERT INTO items (id,project_id,number,title,body,status,priority,kind,labels,spec_id,position,created,updated)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """, [.text(item.id), .text(projectID), .int(item.number), .text(title), .text(""), .text(status.rawValue),
-                  .int(priority.rawValue), .text(kind.rawValue), .text(""), specID.map { .text($0) } ?? .null,
+            """, [.text(item.id), .text(projectID), .int(item.number), .text(title), .text(body), .text(status.rawValue),
+                  .int(priority.rawValue), .text(kind.rawValue), .text(labels), specID.map { .text($0) } ?? .null,
                   .int(position), .real(now.timeIntervalSince1970), .real(now.timeIntervalSince1970)])
         }
         projects[p].nextNumber += 1
@@ -197,7 +212,7 @@ public final class Store: ObservableObject {
         (item.status, item.position) = (items[i].status, items[i].position)
         guard item != items[i] else { return }
         if item.specID != items[i].specID { try checkLink(to: item.specID, in: item.projectID) }
-        item.updated = Date()
+        item.updated = now(after: item.updated)
         try db.run("UPDATE items SET title=?,body=?,priority=?,kind=?,labels=?,spec_id=?,updated=? WHERE id=?",
                    [.text(item.title), .text(item.body), .int(item.priority.rawValue), .text(item.kind.rawValue),
                     .text(item.labels), item.specID.map { .text($0) } ?? .null,
@@ -211,7 +226,7 @@ public final class Store: ObservableObject {
         guard target != id else { return }
         var order = column(status, in: moving.projectID).map(\.id).filter { $0 != id }
         order.insert(id, at: target.flatMap { order.firstIndex(of: $0) } ?? order.count)
-        let now = Date()
+        let now = now(after: moving.updated)
         try db.transaction {
             try db.run("UPDATE items SET status=?, updated=? WHERE id=?",
                        [.text(status.rawValue), .real(now.timeIntervalSince1970), .text(id)])
@@ -247,11 +262,12 @@ public final class Store: ObservableObject {
     }
 
     @discardableResult
-    public func addSpec(projectID: String, title: String = "Untitled spec", body: String = Spec.template) throws -> Spec {
+    public func addSpec(projectID: String, title: String = "Untitled spec", body: String = Spec.template,
+                        status: SpecStatus = .draft) throws -> Spec {
         _ = try index(of: projectID, in: projects, "project")
         let title = try required(title, "A spec needs a title.")
-        let now = Date()
-        let spec = Spec(id: UUID().uuidString, projectID: projectID, title: title, body: body, status: .draft,
+        let now = now()
+        let spec = Spec(id: UUID().uuidString, projectID: projectID, title: title, body: body, status: status,
                         created: now, updated: now)
         try insert(spec)
         specs.insert(spec, at: 0)
@@ -261,7 +277,7 @@ public final class Store: ObservableObject {
     /// Adds all the files or, if anything fails, none of them. Returns the new specs in the given order.
     public func importSpecs(_ files: [SpecImport.File], into projectID: String) throws -> [Spec] {
         _ = try index(of: projectID, in: projects, "project")
-        let now = Date()
+        let now = now()
         // Specs are listed newest first, so later files get slightly earlier times to keep the order.
         let new = files.enumerated().compactMap { n, file in
             file.body.map {
@@ -285,7 +301,7 @@ public final class Store: ObservableObject {
         let i = try index(of: changed.id, in: specs, "spec")
         guard specs[i] != changed else { return }
         var spec = changed
-        spec.updated = Date()
+        spec.updated = now(after: spec.updated)
         try db.run("UPDATE specs SET title=?,body=?,status=?,updated=? WHERE id=?",
                    [.text(spec.title), .text(spec.body), .text(spec.status.rawValue),
                     .real(spec.updated.timeIntervalSince1970), .text(spec.id)])

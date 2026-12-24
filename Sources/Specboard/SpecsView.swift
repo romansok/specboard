@@ -45,6 +45,7 @@ struct SpecsView: View {
                 Button("New Spec") { ui.specID = ui.attempt { try store.addSpec(projectID: project.id) }?.id }.buttonStyle(.borderedProminent).tint(Theme.action)
                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

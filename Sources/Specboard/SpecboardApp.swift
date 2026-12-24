@@ -1,3 +1,4 @@
+import API
 import AppKit
 import Core
 import SwiftUI
@@ -63,12 +64,19 @@ struct SpecboardApp: App {
     @StateObject private var ui = UI()
     @AppStorage("appearance") private var appearance = Appearance.dark
     private let store: Result<Store, Error>
+    private let server: Server?
 
     init() {
         // SPECBOARD_DATA_DIR lets tests run without touching real data.
         let directory = ProcessInfo.processInfo.environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
             ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
-        store = MainActor.assumeIsolated { Result { try Store(directory: directory) } }
+        let store = MainActor.assumeIsolated { Result { try Store(directory: directory) } }
+        self.store = store
+        server = MainActor.assumeIsolated {
+            let server = (try? store.get()).map { Server(store: $0) }
+            server?.start()
+            return server
+        }
     }
 
     var body: some Scene {
@@ -116,6 +124,7 @@ struct SpecboardApp: App {
                 }
                 Divider()
             }
+            CommandMenu("API") { if let server { APIMenu(server: server) } }
         }
     }
 
@@ -135,5 +144,27 @@ struct SpecboardApp: App {
         panel.nameFieldStringValue = "Specboard \(day).sqlite"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         ui.attempt(failure: "The backup failed") { try store.backup(to: url) }
+    }
+}
+
+private struct APIMenu: View {
+    @ObservedObject var server: Server
+
+    var body: some View {
+        switch server.state {
+        case .starting: Text("Starting…")
+        case .failed(let reason): Text("Not running: \(reason)")
+        case .running(let url):
+            Text("Running at \(url.absoluteString)")
+            Divider()
+            Button("Copy Address") { copy(url.absoluteString) }
+            Button("Copy Access Key") { copy(server.accessKey) }
+            Button("Show Connection File in Finder") { NSWorkspace.shared.activateFileViewerSelecting([server.connectionFile]) }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
