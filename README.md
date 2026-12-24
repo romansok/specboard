@@ -8,6 +8,12 @@
 - ייבוא מפרטים: File ← Import Specs… טוען קובצי `.md` או תיקייה שלמה (כולל תיקיות משנה) לפרויקט שבוחרים. שם הקובץ הופך לשם המפרט
 - הרצה עם נתונים נפרדים: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 
+## מבנה הקוד
+
+- `Sources/Core`: הנתונים והכללים, בלי ממשק. כל שינוי עובר דרך `Store`, שבודק תקינות, שומר ל-SQLite וזורק `StoreError` או `DatabaseError` אם השינוי נדחה
+- `Sources/Specboard`: הממשק. פעולות של המשתמש עוברות דרך `ui.attempt`, שמציג את השגיאה
+- `Sources/CoreCheck`: הבדיקות
+
 ## בנייה ב-GitHub
 
 כל push ל-`main` וכל pull request מריצים את הבדיקות ובונים את האפליקציה. הקובץ המוכן, `Specboard.zip`, נמצא בעמוד ההרצה בלשונית Actions, תחת Artifacts. הבנייה מיועדת למק עם מעבד Apple.

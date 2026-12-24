@@ -33,6 +33,16 @@ final class UI: ObservableObject {
     @Published var specID: String?
     @Published var search = ""
     @Published var sheet: Sheet?
+    @Published var errorMessage: String?
+
+    /// Makes a change the user asked for. A failure is shown instead of being swallowed.
+    @discardableResult
+    func attempt<T>(failure: String = "Your last change was not saved", _ work: () throws -> T) -> T? {
+        do { return try work() } catch {
+            errorMessage = "\(failure): \(error.localizedDescription)"
+            return nil
+        }
+    }
 
     /// Asks for files or folders, then opens the import window for review.
     func chooseSpecs(for projectID: String) {
@@ -110,7 +120,8 @@ struct SpecboardApp: App {
     }
 
     private func newSpec() {
-        guard let id = ui.projectID, let spec = try? store.get().addSpec(projectID: id) else { return }
+        guard let id = ui.projectID, let store = try? store.get(),
+              let spec = ui.attempt({ try store.addSpec(projectID: id) }) else { return }
         ui.tab = .specs
         ui.search = ""
         ui.specID = spec.id
@@ -123,6 +134,6 @@ struct SpecboardApp: App {
         if let type = UTType(filenameExtension: "sqlite") { panel.allowedContentTypes = [type] }
         panel.nameFieldStringValue = "Specboard \(day).sqlite"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try store.backup(to: url) } catch { store.errorMessage = "The backup failed: \(error.localizedDescription)" }
+        ui.attempt(failure: "The backup failed") { try store.backup(to: url) }
     }
 }

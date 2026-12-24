@@ -8,12 +8,7 @@ struct SpecsView: View {
     @EnvironmentObject private var ui: UI
     let project: Project
 
-    private var specs: [Spec] {
-        let query = ui.search.trimmingCharacters(in: .whitespaces)
-        return store.specs.filter {
-            $0.projectID == project.id && (query.isEmpty || "\($0.title) \($0.body)".localizedCaseInsensitiveContains(query))
-        }
-    }
+    private var specs: [Spec] { store.specs(in: project.id, matching: ui.search) }
 
     /// The chosen spec, or the first one, so the editor is never empty while specs exist.
     private var selected: Spec? {
@@ -47,7 +42,7 @@ struct SpecsView: View {
             } description: {
                 Text("A new spec starts from a template: goal, requirements, plan and success criteria.")
             } actions: {
-                Button("New Spec") { ui.specID = store.addSpec(projectID: project.id)?.id }.buttonStyle(.borderedProminent).tint(Theme.action)
+                Button("New Spec") { ui.specID = ui.attempt { try store.addSpec(projectID: project.id) }?.id }.buttonStyle(.borderedProminent).tint(Theme.action)
                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
             }
         }
@@ -66,7 +61,7 @@ private struct SpecEditor: View {
         Binding(get: { (store.spec(spec.id) ?? spec)[keyPath: path] }, set: {
             guard var copy = store.spec(spec.id) else { return }
             copy[keyPath: path] = $0
-            store.update(copy)
+            ui.attempt { try store.update(copy) }
         })
     }
 
@@ -87,7 +82,7 @@ private struct SpecEditor: View {
                 Menu {
                     Button("Copy as Markdown") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(markdown, forType: .string)
+                        NSPasteboard.general.setString(spec.markdown, forType: .string)
                     }
                     Button("Export as Markdown…", action: export)
                     Divider()
@@ -113,12 +108,12 @@ private struct SpecEditor: View {
             linkedItems
         }
         .confirmationDialog("Delete the spec \"\(spec.title.isolated)\"?", isPresented: $confirming) {
-            Button("Delete Spec", role: .destructive) { store.deleteSpec(spec.id) }
+            Button("Delete Spec", role: .destructive) { ui.attempt { try store.deleteSpec(spec.id) } }
         } message: { Text("You can't undo this. Linked tasks will stay on the board.") }
     }
 
     private var linkedItems: some View {
-        let items = store.items.filter { $0.specID == spec.id }.sorted { $0.number < $1.number }
+        let items = store.items(linkedTo: spec.id)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Linked tasks").font(.headline)
@@ -154,14 +149,11 @@ private struct SpecEditor: View {
         .padding(12)
     }
 
-    private var markdown: String { "# \(spec.title)\n\n\(spec.body)\n" }
-
     private func export() {
         let panel = NSSavePanel()
         if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
         panel.nameFieldStringValue = spec.title.replacingOccurrences(of: "/", with: "-") + ".md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try markdown.write(to: url, atomically: true, encoding: .utf8) }
-        catch { store.errorMessage = "The export failed: \(error.localizedDescription)" }
+        ui.attempt(failure: "The export failed") { try spec.markdown.write(to: url, atomically: true, encoding: .utf8) }
     }
 }

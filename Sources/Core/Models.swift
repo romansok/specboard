@@ -49,6 +49,11 @@ public struct Project: Identifiable, Equatable {
     public var name: String
     public var key: String
     public var nextNumber: Int
+
+    /// Keys are 1 to 6 capital English letters or digits. Drops everything else.
+    public static func normalizedKey(_ text: String) -> String {
+        String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(6))
+    }
 }
 
 public struct Item: Identifiable, Equatable {
@@ -79,6 +84,9 @@ public struct Spec: Identifiable, Equatable {
     public var status: SpecStatus
     public let created: Date
     public var updated: Date
+
+    /// The spec as a Markdown file, with its title as the first heading.
+    public var markdown: String { "# \(title)\n\n\(body)\n" }
 
     public static let template = """
     ## מטרה

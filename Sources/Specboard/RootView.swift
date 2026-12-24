@@ -31,7 +31,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
         } detail: {
-            if let project = store.projects.first(where: { $0.id == ui.projectID }) {
+            if let project = store.project(ui.projectID) {
                 VStack(spacing: 0) {
                     header(project)
                     Divider()
@@ -69,12 +69,12 @@ struct RootView: View {
         }
         .confirmationDialog("Delete the project \"\((deleting?.name ?? "").isolated)\"?", isPresented: .init(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { project in
-            Button("Delete Project", role: .destructive) { store.deleteProject(project.id) }
+            Button("Delete Project", role: .destructive) { ui.attempt { try store.deleteProject(project.id) } }
         } message: { _ in Text("All of its tasks and specs will be permanently deleted.") }
         .alert("Something went wrong", isPresented: .init(
-            get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
+            get: { ui.errorMessage != nil }, set: { if !$0 { ui.errorMessage = nil } })) {
             Button("Close") {}
-        } message: { Text(store.errorMessage ?? "") }
+        } message: { Text(ui.errorMessage ?? "") }
     }
 
     private func header(_ project: Project) -> some View {
@@ -102,7 +102,7 @@ struct RootView: View {
             }
             Button {
                 if ui.tab == .board { ui.sheet = .newItem(.todo, specID: nil) }
-                else if let spec = store.addSpec(projectID: project.id) { ui.search = ""; ui.specID = spec.id }
+                else if let spec = ui.attempt({ try store.addSpec(projectID: project.id) }) { ui.search = ""; ui.specID = spec.id }
             } label: { Label(ui.tab == .board ? "New Task" : "New Spec", systemImage: "plus") }
                 .buttonStyle(.borderedProminent).tint(Theme.action)
         }
@@ -110,7 +110,7 @@ struct RootView: View {
     }
 
     private func selectValidProject() {
-        if !store.projects.contains(where: { $0.id == ui.projectID }) { ui.projectID = store.projects.first?.id }
+        if store.project(ui.projectID) == nil { ui.projectID = store.projects.first?.id }
     }
 }
 
@@ -143,7 +143,7 @@ private struct ProjectForm: View {
                     HStack {
                         TextField("WEB", text: Binding(get: { key }, set: {
                             keyEdited = true
-                            key = String($0.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(6))
+                            key = Project.normalizedKey($0)
                         }))
                         .textFieldStyle(.roundedBorder).frame(width: 90)
                         Text("The first task will be \(key.isEmpty ? "WEB" : key)-1").foregroundStyle(.secondary)
@@ -155,18 +155,13 @@ private struct ProjectForm: View {
         }
         .padding(20).frame(width: 400)
         .onAppear { name = existing?.name ?? "" }
-        .onChange(of: name) { if !keyEdited { key = freeKey() } }
-    }
-
-    private func freeKey() -> String {
-        let base = Store.suggestedKey(for: name)
-        return store.isKeyAvailable(base) ? base : (2...).lazy.map { "\(base)\($0)" }.first(where: store.isKeyAvailable)!
+        .onChange(of: name) { if !keyEdited { key = store.suggestedKey(for: name) } }
     }
 
     private func submit() {
         guard !trimmed.isEmpty, keyProblem == nil else { return }
-        if let existing { store.renameProject(existing.id, to: trimmed) }
-        else if let project = store.addProject(name: trimmed, key: key) { ui.projectID = project.id }
+        if let existing { ui.attempt { try store.renameProject(existing.id, to: trimmed) } }
+        else if let project = ui.attempt({ try store.addProject(name: trimmed, key: key) }) { ui.projectID = project.id }
         dismiss()
     }
 }
@@ -202,9 +197,9 @@ private struct NewItemForm: View {
 
     private func submit() {
         guard !trimmed.isEmpty else { return }
-        if let id = ui.projectID, let item = store.addItem(projectID: id, title: trimmed, status: status,
-                                                          priority: priority, kind: kind, specID: specID),
-           ui.tab == .board { ui.search = ""; ui.itemID = item.id }
+        if let id = ui.projectID, let item = ui.attempt({
+            try store.addItem(projectID: id, title: trimmed, status: status, priority: priority, kind: kind, specID: specID)
+        }), ui.tab == .board { ui.search = ""; ui.itemID = item.id }
         dismiss()
     }
 }

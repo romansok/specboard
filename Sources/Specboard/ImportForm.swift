@@ -88,9 +88,9 @@ struct ImportForm: View {
     }
 
     private func submit() {
-        let new = store.importSpecs(chosen, into: projectID)
+        let new = ui.attempt { try store.importSpecs(chosen, into: projectID) }
         dismiss()
-        guard let first = new.first else { return }
+        guard let first = new?.first else { return }
         ui.projectID = projectID
         ui.tab = .specs
         ui.search = ""

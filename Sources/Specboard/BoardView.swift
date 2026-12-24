@@ -11,7 +11,7 @@ struct BoardView: View {
             GeometryReader { area in
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
-                        ForEach(Status.allCases) { ColumnView(status: $0, items: visible($0)) }
+                        ForEach(Status.allCases) { ColumnView(status: $0, items: store.column($0, in: project.id, matching: ui.search)) }
                     }
                     .padding(12)
                     .frame(width: max(area.size.width, 700), height: area.size.height)
@@ -21,13 +21,6 @@ struct BoardView: View {
                 Divider()
                 ItemDetail(item: item).id(item.id).frame(width: 330)
             }
-        }
-    }
-
-    private func visible(_ status: Status) -> [Item] {
-        let query = ui.search.trimmingCharacters(in: .whitespaces)
-        return store.column(status, in: project.id).filter {
-            query.isEmpty || "\(store.key(for: $0)) \($0.title) \($0.body) \($0.labels)".localizedCaseInsensitiveContains(query)
         }
     }
 }
@@ -66,8 +59,7 @@ private struct ColumnView: View {
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, store.item(id) != nil else { return false }
-            store.move(id, to: status)
-            return true
+            return ui.attempt { try store.move(id, to: status) } != nil
         } isTargeted: { targeted = $0 }
     }
 }
@@ -121,12 +113,11 @@ private struct CardView: View {
         .draggable(item.id)
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, store.item(id) != nil else { return false }
-            store.move(id, to: item.status, before: item.id)
-            return true
+            return ui.attempt { try store.move(id, to: item.status, before: item.id) } != nil
         } isTargeted: { targeted = $0 }
         .contextMenu {
             ForEach(Status.allCases.filter { $0 != item.status }) { status in
-                Button("Move to \(status.label)") { store.move(item.id, to: status) }
+                Button("Move to \(status.label)") { ui.attempt { try store.move(item.id, to: status) } }
             }
             Divider()
             Button("Delete…", role: .destructive) { confirming = true }
@@ -145,7 +136,7 @@ private struct ItemDetail: View {
         Binding(get: { (store.item(item.id) ?? item)[keyPath: path] }, set: {
             guard var copy = store.item(item.id) else { return }
             copy[keyPath: path] = $0
-            store.update(copy)
+            ui.attempt { try store.update(copy) }
         })
     }
 
@@ -161,7 +152,7 @@ private struct ItemDetail: View {
             }
             BidiField(prompt: "Title", text: field(\.title), font: .boldSystemFont(ofSize: 17))
             HStack(spacing: 10) {
-                Choice(title: "Status", selection: Binding(get: { item.status }, set: { store.move(item.id, to: $0) }),
+                Choice(title: "Status", selection: Binding(get: { item.status }, set: { status in ui.attempt { try store.move(item.id, to: status) } }),
                        options: Status.allCases, label: \.label)
                 Choice(title: "Priority", selection: field(\.priority), options: Priority.allCases, label: \.label)
                 Choice(title: "Type", selection: field(\.kind), options: Kind.allCases, label: \.label)
@@ -171,7 +162,7 @@ private struct ItemDetail: View {
                 HStack {
                     Picker("Spec", selection: field(\.specID)) {
                         Text("None").tag(String?.none)
-                        ForEach(store.specs.filter { $0.projectID == item.projectID }) { Text($0.title.bidi).tag(Optional($0.id)) }
+                        ForEach(store.specs(in: item.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
                     }
                     .labelsHidden()
                     if let id = item.specID {
@@ -201,11 +192,12 @@ private extension View {
 
 private struct ConfirmDelete: ViewModifier {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var ui: UI
     @Binding var shown: Bool
     let item: Item
     func body(content: Content) -> some View {
         content.confirmationDialog("Delete the task \"\(item.title.isolated)\"?", isPresented: $shown) {
-            Button("Delete Task", role: .destructive) { store.deleteItem(item.id) }
+            Button("Delete Task", role: .destructive) { ui.attempt { try store.deleteItem(item.id) } }
         } message: { Text("You can't undo this.") }
     }
 }

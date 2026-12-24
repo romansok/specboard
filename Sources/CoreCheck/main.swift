@@ -7,28 +7,32 @@ func check(_ ok: Bool, _ name: String) {
     print(ok ? "  ok   \(name)" : "  FAIL \(name)")
     if !ok { failures += 1 }
 }
+/// The error a refused change throws, or nil when it was accepted.
+func refusal<T>(_ work: () throws -> T) -> StoreError? {
+    do { _ = try work(); return nil } catch { return error as? StoreError }
+}
 
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("specboard-check-\(UUID().uuidString)")
 defer { try? FileManager.default.removeItem(at: dir) }
 
 try MainActor.assumeIsolated {
     var store: Store! = try Store(directory: dir)
-    let p = store.addProject(name: "My AI Project", key: "AI")!
-    let spec = store.addSpec(projectID: p.id, title: "מפרט סוכן")!
-    let a = store.addItem(projectID: p.id, title: "a", specID: spec.id)!
-    let b = store.addItem(projectID: p.id, title: "b")!
-    let c = store.addItem(projectID: p.id, title: "c")!
+    let p = try store.addProject(name: "My AI Project", key: "AI")
+    let spec = try store.addSpec(projectID: p.id, title: "מפרט סוכן")
+    let a = try store.addItem(projectID: p.id, title: "a", specID: spec.id)
+    let b = try store.addItem(projectID: p.id, title: "b")
+    let c = try store.addItem(projectID: p.id, title: "c")
     check(store.key(for: c) == "AI-3", "keys count up")
-    store.move(c.id, to: .todo, before: a.id)
+    try store.move(c.id, to: .todo, before: a.id)
     check(store.column(.todo, in: p.id).map(\.title) == ["c", "a", "b"], "reorder in a column")
-    store.move(a.id, to: .done)
-    store.move(b.id, to: .done, before: a.id)
+    try store.move(a.id, to: .done)
+    try store.move(b.id, to: .done, before: a.id)
     var edited = store.item(a.id)!
     edited.body = "שלום \"quotes\" '; DROP TABLE items; -- 🚀"
     edited.labels = "rag, , eval"
-    store.update(edited)
-    store.deleteItem(c.id)
-    check(store.addItem(projectID: p.id, title: "d")!.number == 4, "deleted numbers are not reused")
+    try store.update(edited)
+    try store.deleteItem(c.id)
+    check(try store.addItem(projectID: p.id, title: "d").number == 4, "deleted numbers are not reused")
 
     store = nil
     store = try Store(directory: dir)
@@ -43,10 +47,10 @@ try MainActor.assumeIsolated {
     try store.backup(to: copy.appendingPathComponent("specboard.sqlite"))
     check(try Store(directory: copy).items.count == store.items.count, "backup opens as a full copy")
 
-    store.deleteSpec(spec.id)
+    try store.deleteSpec(spec.id)
     check(store.item(a.id) != nil && store.item(a.id)?.specID == nil, "deleting a spec keeps its tasks")
-    check(store.addProject(name: "dup", key: "AI") == nil && store.errorMessage != nil, "duplicate key is reported")
-    store.deleteProject(p.id)
+    check(refusal { try store.addProject(name: "dup", key: "AI") } == .conflict("The key AI is already in use."), "duplicate key is reported")
+    try store.deleteProject(p.id)
     check(store.items.isEmpty && store.projects.isEmpty, "deleting a project deletes its content")
 }
 
@@ -75,13 +79,51 @@ try MainActor.assumeIsolated {
     check(file("binary")?.body == nil && file("big")?.body == nil && file("big")?.problem != nil, "unreadable files are reported")
 
     var store: Store! = try Store(directory: dir.appendingPathComponent("import"))
-    let p = store.addProject(name: "p", key: "P")!
-    check(store.importSpecs(files, into: p.id).count == 4, "imports readable files")
+    let p = try store.addProject(name: "p", key: "P")
+    check(try store.importSpecs(files, into: p.id).count == 4, "imports readable files")
     let titles = store.specs.map(\.title)
     store = nil
     store = try Store(directory: dir.appendingPathComponent("import"))
     check(titles == ["Notes", "windows", "מפרט 2", "מפרט 10"] && store.specs.map(\.title) == titles, "imported specs and order survive a restart")
-    check(store.importSpecs(files, into: "missing").isEmpty && store.specs.count == 4 && store.errorMessage != nil, "a failed import adds nothing")
+    check(refusal { try store.importSpecs(files, into: "missing") } == .notFound("project") && store.specs.count == 4, "a failed import adds nothing")
+}
+
+// Rules every caller gets, whether the app or anything else that uses the store.
+try MainActor.assumeIsolated {
+    let folder = dir.appendingPathComponent("rules")
+    let store = try Store(directory: folder)
+    let web = try store.addProject(name: "  Web site ", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
+    let spec = try store.addSpec(projectID: web.id, title: "Login", body: "כניסה"), foreign = try store.addSpec(projectID: other.id)
+    let task = try store.addItem(projectID: web.id, title: " Fix login ", specID: spec.id)
+    check(web.name == "Web site" && task.title == "Fix login", "names are trimmed")
+
+    func isInvalid(_ error: StoreError?) -> Bool { if case .invalid = error { true } else { false } }
+    check(isInvalid(refusal { try store.addProject(name: " ", key: "X") }) && isInvalid(refusal { try store.renameProject(web.id, to: "") })
+        && isInvalid(refusal { try store.addItem(projectID: web.id, title: "\n") }) && isInvalid(refusal { try store.addSpec(projectID: web.id, title: " ") }),
+        "empty names are refused")
+    check(["", "web", "A-B", "TOOLONG", "עבר"].allSatisfy { key in isInvalid(refusal { try store.addProject(name: "x", key: key) }) }, "bad keys are refused")
+    var linked = task
+    linked.specID = foreign.id
+    check(isInvalid(refusal { try store.update(linked) }) && isInvalid(refusal { try store.addItem(projectID: web.id, title: "x", specID: foreign.id) }),
+        "a task can't link to another project's spec")
+    try store.deleteSpec(foreign.id)
+    check(refusal { try store.move("x", to: .done) } == .notFound("task") && refusal { try store.deleteItem("x") } == .notFound("task")
+        && refusal { try store.update(foreign) } == .notFound("spec") && refusal { try store.deleteSpec("x") } == .notFound("spec")
+        && refusal { try store.deleteProject("x") } == .notFound("project") && refusal { try store.addSpec(projectID: "x") } == .notFound("project"),
+        "missing records are reported")
+    check(store.projects.count == 2 && store.items.map(\.title) == ["Fix login"] && store.items[0].specID == spec.id && store.specs.map(\.id) == [spec.id], "refused changes leave nothing behind")
+
+    var sneaky = task
+    (sneaky.status, sneaky.position, sneaky.labels) = (.done, 9, "auth")
+    try store.update(sneaky)
+    let saved = try Store(directory: folder).item(task.id)
+    check(saved?.status == .todo && saved?.position == 0 && saved?.labels == "auth" && store.item(task.id)?.status == .todo, "an edit can't change status")
+
+    check(store.suggestedKey(for: "Web") == "WEB2" && store.suggestedKey(for: "אתר") == "PRJ" && store.suggestedKey(for: "Big New Idea") == "BNI", "suggested keys")
+    check(["web-1", "LOGIN", "auth", " "].allSatisfy { store.column(.todo, in: web.id, matching: $0).count == 1 }
+        && store.column(.todo, in: web.id, matching: "zzz").isEmpty, "task search")
+    check(store.specs(in: web.id, matching: "כניסה").map(\.id) == [spec.id] && store.specs(in: other.id).isEmpty, "spec search")
+    check(store.items(linkedTo: spec.id).map(\.id) == [task.id] && spec.markdown == "# Login\n\nכניסה\n", "linked tasks and Markdown export")
 }
 
 let md = "# T\npara\nmore\n- x\n  - [ ] todo\n- [x] did\n1. one\n```\n# code\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n> q"
