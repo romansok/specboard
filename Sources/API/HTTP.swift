@@ -11,6 +11,11 @@ public struct Request {
         (self.method, self.path, self.query, self.headers, self.body) = (method, path, query, headers, body)
     }
 
+    static let agentHeader = "x-specboard-agent"
+
+    /// The agent the caller says it is. Encoded like a web address, so it can hold any letters.
+    var agentName: String? { headers[Self.agentHeader].map { $0.removingPercentEncoding ?? $0 } }
+
     /// False for requests made by a web page open in a browser. Those can reach this Mac's own address too.
     var isFromLocalProgram: Bool {
         // Browsers name the page's site in these headers, and pages can't remove them. "none" is an address the person typed.

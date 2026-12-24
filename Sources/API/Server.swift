@@ -84,7 +84,8 @@ public final class Server: ObservableObject {
                 Task { @MainActor in
                     let response = self.router.respond(to: request)
                     // Without the query, which can hold text the person searched for.
-                    let entry = "API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)"
+                    let caller = request.agentName.map { "agent \"\($0)\": " } ?? ""
+                    let entry = "\(caller)API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)"
                     // The MCP server checks the connection before every request, which would fill the log.
                     let isConnectionCheck = request.path == ["v1"] && response.status == 200
                     if response.status >= 500 { self.log.error(entry) } else if !isConnectionCheck { self.log.info(entry) }

@@ -3,18 +3,21 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What is on screen: the open project, tab, task and spec, and any error to show.
+/// What is on screen: the open project, tab, task, spec and agent, and any error to show.
 @MainActor
 final class UI: ObservableObject {
-    enum Tab: Hashable { case board, specs }
+    enum Tab: Hashable { case board, specs, agents }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
+        case newAgent, renameAgent(Agent)
         var id: String {
             switch self {
             case .newProject: "new-project"
             case .renameProject(let p): p.id
             case .newTask: "new-task"
             case .importSpecs: "import"
+            case .newAgent: "new-agent"
+            case .renameAgent(let agent): agent.id
             }
         }
     }
@@ -22,12 +25,13 @@ final class UI: ObservableObject {
         didSet {
             guard projectID != oldValue else { return }
             defaults.set(projectID, forKey: "project")
-            taskID = nil; specID = nil; search = ""
+            taskID = nil; specID = nil; agentID = nil; search = ""
         }
     }
     @Published var tab = Tab.board
     @Published var taskID: String?
     @Published var specID: String?
+    @Published var agentID: String?
     @Published var search = ""
     @Published var sheet: Sheet?
     @Published var errorMessage: String?
@@ -66,6 +70,10 @@ final class UI: ObservableObject {
 
     func show(_ spec: Spec) {
         (projectID, search, specID, tab) = (spec.projectID, "", spec.id, .specs)
+    }
+
+    func show(_ agent: Agent) {
+        (projectID, search, agentID, tab) = (agent.projectID, "", agent.id, .agents)
     }
 
     func addSpec(to projectID: String, in store: Store) {

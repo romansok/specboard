@@ -22,7 +22,10 @@ func checkMCP(in dir: URL) throws {
     func result(_ answer: [String: Any]) -> [String: Any] { answer["result"] as? [String: Any] ?? [:] }
     func code(_ answer: [String: Any]?) -> Int? { (answer?["error"] as? [String: Any])?["code"] as? Int }
     func call(_ tool: String, _ arguments: [String: Any] = [:]) -> (json: Any?, text: String, isError: Bool) {
-        let result = result(ask("tools/call", ["name": tool, "arguments": arguments]))
+        // Works as the agent of these checks, except where a check says otherwise.
+        let needsAgent = arguments["actingAs"] == nil && Tool.all.first { $0.name == tool }!.arguments.contains { $0.place == .caller && $0.isRequired }
+        let arguments = needsAgent ? arguments.merging(["actingAs": "בודק 1"]) { $1 } : arguments
+        let result = result(ask("tools/call", ["name": tool, "arguments": arguments.filter { !($0.key == "actingAs" && $0.value is NSNull) }]))
         let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
         return (try? JSONSerialization.jsonObject(with: Data(text.utf8)), text, result["isError"] as? Bool ?? true)
     }
@@ -45,7 +48,7 @@ func checkMCP(in dir: URL) throws {
 
     // What is offered
     let tools = result(ask("tools/list"))["tools"] as? [[String: Any]] ?? [], names = tools.compactMap { $0["name"] as? String }
-    check(names == Tool.all.map(\.name) && Set(names).count == 11 && !names.contains { $0.contains("delete") }
+    check(names == Tool.all.map(\.name) && Set(names).count == 15 && !names.contains { $0.contains("delete") }
         && Set(Tool.all.map(\.method.rawValue)) == ["GET", "POST", "PATCH"], "MCP offers no way to delete")
     check(Tool.all.allSatisfy { tool in
         let used = Set(tool.path.filter { $0.hasPrefix("{") }.map { String($0.dropFirst().dropLast()) })
@@ -66,6 +69,17 @@ func checkMCP(in dir: URL) throws {
     let project = object("create_project", ["name": "אתר", "key": "WEB"])
     check(project["key"] as? String == "WEB" && store.projects.map(\.name) == ["אתר"] && object("rename_project", ["project": "WEB", "name": "אתר חדש"])["name"] as? String == "אתר חדש"
         && (call("list_projects").json as? [[String: Any]])?.count == 1, "MCP projects")
+    // Agents
+    let agent = object("create_agent", ["project": "WEB", "name": "בודק 1", "body": "## Role\nchecks"]), agentID = agent["id"] as? String ?? ""
+    let listed = call("list_agents", ["project": "WEB", "actingAs": "בודק 1"]).json as? [[String: Any]]
+    check(listed?.first?["summary"] as? String == "checks" && object("get_agent", ["agent": agentID])["body"] as? String == "## Role\nchecks", "MCP creates and reads agents")
+    let unread = call("update_agent", ["agent": agentID, "body": "x"])
+    check(unread.isError && unread.text.contains("ifUpdatedAt") && object("update_agent", ["agent": agentID, "body": "new", "ifUpdatedAt": agent["updatedAt"]!])["body"] as? String == "new", "MCP edits agents it has read")
+    let nameless = call("create_task", ["project": "WEB", "title": "x", "actingAs": NSNull()]), ghost = call("create_task", ["project": "WEB", "title": "x", "actingAs": "ghost"])
+    check(nameless.isError && nameless.text.contains("\"actingAs\" is required") && ghost.isError && ghost.text.contains("The agents are: בודק 1") && call("list_tasks", ["project": "WEB", "actingAs": "admin"]).isError && store.tasks.isEmpty,
+          "MCP work on tasks needs an agent of the project")
+    check(Tool.all.allSatisfy { $0.arguments.filter { $0.place == .caller }.count == 1 }, "every MCP tool can be used in an agent's name")
+
     let spec = object("create_spec", ["project": "WEB", "title": "כניסה", "body": "א\n🚀", "status": "ready"]), specID = spec["id"] as? String ?? ""
     check(object("get_spec", ["spec": specID])["body"] as? String == "א\n🚀" && titles("list_specs", ["project": "WEB", "status": "ready", "search": "כניסה"]) == ["כניסה"]
         && titles("list_specs", ["project": "WEB", "status": "draft"]).isEmpty, "MCP creates and reads specs")
@@ -82,6 +96,8 @@ func checkMCP(in dir: URL) throws {
     let offered = Tool.all.filter { ["list_tasks", "create_task", "update_task"].contains($0.name) }.map { tool in tool.arguments.first { $0.name == "status" }?.schema["enum"] as? [String] }
     check(offered == Array(repeating: ["backlog", "todo", "in_progress", "done", "wont_do"], count: 3) && object("update_task", ["task": "WEB-2", "status": "wont_do", "labels": ["later", "ui"]])["labels"] as? [String] == ["later", "ui"]
         && titles("list_tasks", ["project": "WEB", "status": "wont_do"]) == ["second"] && titles("list_tasks", ["project": "WEB", "search": "later"]) == ["second"], "MCP supports Won't Do and labels")
+
+    check(object("get_task", ["task": "WEB-1"])["owners"] as? [String] == ["בודק 1"] && titles("list_tasks", ["project": "WEB", "owner": "בודק 1", "status": "wont_do"]) == ["second"], "MCP makes the agent an owner of tasks it moves")
 
     // Protection of text the person wrote
     let blind = call("update_spec", ["spec": specID, "body": "new"])

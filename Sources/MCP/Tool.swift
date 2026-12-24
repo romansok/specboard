@@ -8,7 +8,7 @@ struct Tool {
     }
 
     struct Argument {
-        enum Place { case path, query, body }
+        enum Place { case path, query, body, caller }
         let name: String
         let place: Place
         let schema: [String: Any]
@@ -57,12 +57,13 @@ struct Tool {
         var query: [String: String] = [:], body: [String: Any] = [:]
         for argument in arguments where values[argument.name] != nil {
             switch argument.place {
-            case .path: break
+            case .path, .caller: break
             case .query: query[argument.name] = try text(argument.name)
             case .body: body[argument.name] = values[argument.name]
             }
         }
-        let data = try await app.send(method.rawValue, address, query: query, body: method == .read ? nil : body)
+        let data = try await app.send(method.rawValue, address, query: query, body: method == .read ? nil : body,
+                                      agent: try arguments.first { $0.place == .caller && values[$0.name] != nil }.map { try text($0.name) })
         return String(decoding: data, as: UTF8.self)
     }
 }

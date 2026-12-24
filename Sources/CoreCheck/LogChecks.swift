@@ -18,7 +18,7 @@ func checkLog(in dir: URL) throws {
     log.error("The export failed", CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: "/secret-title.md"]))
     log.info("two\nlines")
     let lines = text(current).split(separator: "\n")
-    check(["Project LOG created", "Task LOG-1 created", "Task LOG-1 moved to done", "two lines"].allSatisfy { part in lines.contains { $0.hasSuffix(" INFO  \(part)") } }
+    check(["admin: Project LOG created", "admin: Task LOG-1 created", "admin: Task LOG-1 moved to done", "two lines"].allSatisfy { part in lines.contains { $0.hasSuffix(" INFO  \(part)") } }
         && lines.contains { $0.contains("undone") } && lines.contains { $0.contains(" ERROR The export failed: ") } && !text(current).contains("secret"), "the log has actions and errors, without the user's text")
     check(lines.filter { $0.contains("LOG-1 edited: description") }.count == 1, "typing is logged once, not on every key")
 

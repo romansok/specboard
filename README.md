@@ -1,14 +1,15 @@
 # Specboard
 
-A Mac app for managing tasks and writing specs, with full support for right-to-left writing in Hebrew. Built with Swift, SwiftUI and SQLite, with no outside dependencies.
+A Mac app for managing tasks, writing specs and organizing AI agents, with full support for right-to-left writing in Hebrew. Built with Swift, SwiftUI and SQLite, with no outside dependencies.
 
 - Build: `./build.sh` creates `Specboard.app` (Apple's Command Line Tools are enough)
 - Checks: `swift run CoreCheck`
 - Data: `~/Library/Application Support/Specboard/specboard.sqlite`
-- Log: `~/Library/Application Support/Specboard/logs/specboard.log` (Help → Open Log File) has app launches, API requests, data changes and errors, without the text of tasks or specs. At 100 MB the file becomes `specboard.previous.log`, replacing the one before it, so the log never takes more than 200 MB
+- Log: `~/Library/Application Support/Specboard/logs/specboard.log` (Help → Open Log File) has app launches, API requests, data changes with who made them, and errors, without the text of tasks, specs or agents. At 100 MB the file becomes `specboard.previous.log`, replacing the one before it, so the log never takes more than 200 MB
 - Importing specs: File → Import Specs… loads `.md` files, or a whole folder with its subfolders, into the project you choose. The file name becomes the spec name
+- Agents: each project has its own, with a name and Markdown instructions. Whoever changes a task's status, an agent or you (`admin`), becomes one of its owners
 - Local API: available while the app is open. See [docs/API.md](docs/API.md)
-- MCP server: lets assistants such as Claude read, create and edit projects, tasks and specs, but not delete them. See [docs/MCP.md](docs/MCP.md)
+- MCP server: lets assistants such as Claude read, create and edit projects, tasks, specs and agents, but not delete them. See [docs/MCP.md](docs/MCP.md)
 - Running with separate data: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 
 ## Code structure

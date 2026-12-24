@@ -1,6 +1,6 @@
 # Specboard API
 
-A local API for reading and editing projects, tasks and specs. It runs inside the app, so:
+A local API for reading and editing projects, tasks, specs and agents. It runs inside the app, so:
 
 - It is available only while the app is open, and only to programs on the same Mac.
 - Every change is saved and shown on screen right away, even if the record is open for editing.
@@ -48,10 +48,13 @@ There is no key or sign-in: any program running on this Mac can read and change 
 | `GET` | `/v1/projects/{project}/specs` | A project's specs |
 | `POST` | `/v1/projects/{project}/specs` | New spec |
 | `GET` `PATCH` `DELETE` | `/v1/specs/{spec}` | One spec |
+| `GET` | `/v1/projects/{project}/agents` | A project's agents |
+| `POST` | `/v1/projects/{project}/agents` | New agent |
+| `GET` `PATCH` `DELETE` | `/v1/agents/{agent}` | One agent |
 
 - `{project}` is the `id` or the key, such as `WEB`.
 - `{task}` is the `id` or the key, such as `WEB-5`.
-- `{spec}` is the `id`.
+- `{spec}` and `{agent}` are the `id`.
 
 Common rules:
 
@@ -76,7 +79,7 @@ Common rules:
 curl -X POST "$URL/projects" -d '{"name":"New website","key":"WEB"}'
 ```
 
-Deleting a project also deletes all its tasks and specs.
+Deleting a project also deletes all its tasks, specs and agents.
 
 ## Tasks
 
@@ -92,6 +95,7 @@ Deleting a project also deletes all its tasks and specs.
   "type": "feature",
   "labels": ["ui"],
   "specId": "9C4965C0-…",
+  "owners": ["backend-developer", "admin"],
   "createdAt": "2026-12-24T14:12:21.573Z",
   "updatedAt": "2026-12-24T14:12:21.573Z"
 }
@@ -106,6 +110,8 @@ Deleting a project also deletes all its tasks and specs.
 | `type` | `task`, `feature`, `bug`, `research` | `task` |
 | `labels` | List of strings without commas. Replaces the whole list | `[]` |
 | `specId` | The `id` of a spec in the same project, or `null` to remove the link | `null` |
+
+`owners` lists everyone who changed the task's status, by name, in the order they first did. Creating, editing and reordering a task don't count. It can't be set directly: see [Working as an agent](#working-as-an-agent).
 
 `PATCH` accepts all of these fields, and also:
 
@@ -125,7 +131,7 @@ curl -X PATCH "$URL/tasks/WEB-3" -d '{"before":"WEB-2"}'
 curl -X PATCH "$URL/tasks/WEB-2" -d '{"status":"done"}'
 ```
 
-The list follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId`, and `search` (looks in the key, title, description and labels):
+The list follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId`, `owner` (an agent's name, or `admin`), and `search` (looks in the key, title, description and labels):
 
 ```bash
 curl -G "$URL/projects/WEB/tasks" -d status=todo --data-urlencode "search=sign-in"
@@ -160,9 +166,49 @@ curl -X POST "$URL/projects/WEB/specs" -d '{"title":"Sign-in","body":"## Goal\nS
 - `body` in a `PATCH` replaces the whole text.
 - Deleting a spec doesn't delete its linked tasks. It only removes the link.
 
+## Agents
+
+An agent is an AI worker in a project: a name, and Markdown instructions that say what it does and how.
+
+```json
+{
+  "id": "1F0B7C52-…",
+  "projectId": "4E08EEDB-…",
+  "name": "backend-developer",
+  "body": "## Role\nBuilds and tests the server",
+  "createdAt": "2026-12-24T18:02:11.310Z",
+  "updatedAt": "2026-12-24T18:02:11.310Z"
+}
+```
+
+| Field | Values | When creating |
+|---|---|---|
+| `name` | One line, up to 60 characters. Unique in the project, ignoring capital letters. Can't be `admin` | Required |
+| `body` | Markdown | Required |
+
+- **The list has a `summary` instead of `body`**: the first line of the instructions that isn't a heading. Read the full text with `GET /v1/agents/{agent}`.
+- The list is sorted from oldest to newest. Filter: `search` (looks in the name and the instructions).
+- `body` in a `PATCH` replaces all the instructions.
+- Deleting an agent also removes it from the owners of its tasks.
+
+### Working as an agent
+
+A request belongs to `admin`, the person using the app, unless it names an agent in the `X-Specboard-Agent` header:
+
+```bash
+curl -X PATCH "$URL/tasks/WEB-1" -H "X-Specboard-Agent: backend-developer" -d '{"status":"in_progress"}'
+```
+
+- The agent becomes an owner of a task when it changes the task's status.
+- The app's log lists the request, and any change it made, under the agent's name.
+- The agent has to belong to the project in the address. Otherwise the response is `400`, with the names of the project's agents.
+- Encode names that aren't in English the way web addresses are encoded (UTF-8 percent-encoding).
+
+The name is not a password: any program on this Mac can use any agent's name.
+
 ## Protection against overwriting
 
-You can edit in the app while another program works through the API. To avoid overwriting a change made in the meantime, send the `updatedAt` from your last read when you `PATCH` a task or a spec:
+You can edit in the app while another program works through the API. To avoid overwriting a change made in the meantime, send the `updatedAt` from your last read when you `PATCH` a task, a spec or an agent:
 
 ```bash
 curl -X PATCH "$URL/specs/$SPEC" -d '{"body":"New text","ifUpdatedAt":"2026-12-24T14:12:21.520Z"}'
@@ -184,7 +230,7 @@ If the record has changed since then, the response is `409` and nothing is saved
 | 403 | `forbidden` | The request came from a web page |
 | 404 | `not_found` | The record or address doesn't exist |
 | 405 | `method_not_allowed` | This address doesn't support the method |
-| 409 | `conflict` | The project key is taken, or the record changed after `ifUpdatedAt` |
+| 409 | `conflict` | The project key or agent name is taken, or the record changed after `ifUpdatedAt` |
 | 411 | `invalid` | `Content-Length` is missing (chunked bodies aren't supported) |
 | 413 | `too_large` | The request is over 10 MB |
 | 431 | `invalid` | The request headers are too large |

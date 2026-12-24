@@ -63,6 +63,8 @@ public struct SpecboardApp: App {
                     .keyboardShortcut("n").disabled(ui.projectID == nil)
                 Button("New Spec") { if let id = ui.projectID, let store = try? store.get() { ui.addSpec(to: id, in: store) } }
                     .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
+                Button("New Agent") { ui.sheet = .newAgent }
+                    .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
                 Button("New Project") { ui.sheet = .newProject }
                     .keyboardShortcut("n", modifiers: [.command, .option])
             }
@@ -79,6 +81,7 @@ public struct SpecboardApp: App {
             CommandGroup(before: .toolbar) {
                 Button("Board") { ui.tab = .board }.keyboardShortcut("1")
                 Button("Specs") { ui.tab = .specs }.keyboardShortcut("2")
+                Button("Agents") { ui.tab = .agents }.keyboardShortcut("3")
                 Divider()
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.label).tag($0) }

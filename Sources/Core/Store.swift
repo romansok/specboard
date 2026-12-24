@@ -22,11 +22,16 @@ public final class Store: ObservableObject {
     @Published public private(set) var projects: [Project] = []
     @Published public private(set) var tasks: [BoardTask] = []
     @Published public private(set) var specs: [Spec] = []
+    @Published public private(set) var agents: [Agent] = []
 
     public let fileURL: URL
     private let records: Records
     private let log: Log
-    private var lastLoggedEdit: (entry: String, time: Date)?
+    /// Who the current change belongs to. Everything done in the app itself is the admin's.
+    private var actor = Actor.admin
+    /// Kept from when the work began, since an agent can rename or delete itself.
+    private var actorName = Actor.adminName
+    private var lastLoggedEdit: (actor: Actor, entry: String, time: Date)?
 
     public init(directory: URL, log: Log = .disabled) throws {
         self.log = log
@@ -34,12 +39,13 @@ public final class Store: ObservableObject {
         fileURL = directory.appendingPathComponent("specboard.sqlite")
         records = try Records(file: fileURL)
         try reload()
-        log.info("Data opened: \(projects.count) projects, \(tasks.count) tasks, \(specs.count) specs")
+        log.info("Data opened: \(projects.count) projects, \(tasks.count) tasks, \(specs.count) specs, \(agents.count) agents")
     }
 
     private func reload() throws {
         projects = try records.projects()
         specs = try records.specs()
+        agents = try records.agents()
         tasks = try records.tasks()
     }
 
@@ -50,6 +56,18 @@ public final class Store: ObservableObject {
             try reload()
             throw error
         }
+    }
+
+    /// Makes changes in someone's name: they are logged under it, and it becomes an owner of tasks it moves.
+    public func acting<T>(as new: Actor, _ work: () throws -> T) rethrows -> T {
+        let previous = (actor, actorName)
+        (actor, actorName) = (new, name(of: new))
+        defer { (actor, actorName) = previous }
+        return try work()
+    }
+
+    public func name(of actor: Actor) -> String {
+        if case .agent(let id) = actor { agent(id)?.name ?? "?" } else { Actor.adminName }
     }
 
     public func backup(to url: URL) throws {
@@ -82,12 +100,17 @@ public final class Store: ObservableObject {
         return Date(timeIntervalSince1970: max(ms(Date()), previous.map { ms($0) + 1 } ?? 0) / 1000)
     }
 
+    private func logChange(_ entry: String) {
+        let who = if case .agent = actor { "agent \"\(actorName)\"" } else { actorName }
+        log.info("\(who): \(entry)")
+    }
+
     /// Text is saved on every keystroke, so repeated edits of the same fields are logged once a minute.
     private func logEdit(_ record: String, _ changes: [(String, Bool)]) {
         let entry = "\(record) edited: \(changes.filter(\.1).map(\.0).joined(separator: ", "))"
-        if let last = lastLoggedEdit, last.entry == entry, abs(last.time.timeIntervalSinceNow) < 60 { return }
-        lastLoggedEdit = (entry, Date())
-        log.info(entry)
+        if let last = lastLoggedEdit, (last.actor, last.entry) == (actor, entry), abs(last.time.timeIntervalSinceNow) < 60 { return }
+        lastLoggedEdit = (actor, entry, Date())
+        logChange(entry)
     }
 
     // MARK: Projects
@@ -115,7 +138,7 @@ public final class Store: ObservableObject {
         let project = Project(id: UUID().uuidString, name: name, key: key, nextNumber: 1)
         try records.insert(project)
         projects.append(project)
-        log.info("Project \(key) created")
+        logChange("Project \(key) created")
         return project
     }
 
@@ -125,14 +148,14 @@ public final class Store: ObservableObject {
         project.name = try requiredTitle(name, "A project needs a name.")
         try records.update(project)
         projects[i] = project
-        log.info("Project \(project.key) renamed")
+        logChange("Project \(project.key) renamed")
     }
 
     public func deleteProject(_ id: String) throws {
         let key = projects[try index(of: id, in: projects, "project")].key
         try records.deleteProject(id)
         try reload()
-        log.info("Project \(key) deleted with its tasks and specs")
+        logChange("Project \(key) deleted with its tasks, specs and agents")
     }
 
     // MARK: Tasks
@@ -187,7 +210,7 @@ public final class Store: ObservableObject {
         let now = now()
         let task = BoardTask(id: UUID().uuidString, projectID: projectID, number: project.nextNumber, title: title,
                              description: description, status: status, priority: priority, type: type, labels: labels, specID: specID,
-                             position: (column(status, in: projectID).last?.position ?? -1) + 1, created: now, updated: now)
+                             position: (column(status, in: projectID).last?.position ?? -1) + 1, owners: [], created: now, updated: now)
         project.nextNumber += 1
         try records.transaction {
             try records.update(project)
@@ -195,17 +218,17 @@ public final class Store: ObservableObject {
         }
         projects[p] = project
         tasks.append(task)
-        log.info("Task \(key(for: task)) created")
+        logChange("Task \(key(for: task)) created")
         return task
     }
 
-    /// Saves field edits. Status and position are left as they are: `move` changes them, so ordering stays right.
+    /// Saves field edits. Status, position and owners are left as they are: `move` changes them.
     /// An empty title is accepted, because the app saves while the user is still typing.
     public func update(_ changed: BoardTask) throws {
         let i = try index(of: changed.id, in: tasks, "task")
         let old = tasks[i]
         var task = changed
-        (task.status, task.position) = (old.status, old.position)
+        (task.status, task.position, task.owners) = (old.status, old.position, old.owners)
         guard task != old else { return }
         if task.title != old.title { try checkOneLine(task.title) }
         if task.labels != old.labels { task.labels = try validLabels(task.labels) }
@@ -218,7 +241,7 @@ public final class Store: ObservableObject {
                                           ("labels", old.labels != task.labels), ("spec", old.specID != task.specID)])
     }
 
-    /// Puts the task in a column, before another task there or at the end.
+    /// Puts the task in a column, before another task there or at the end. Whoever changes its status becomes an owner.
     public func move(_ id: String, to status: Status, before target: String? = nil) throws {
         let moving = tasks[try index(of: id, in: tasks, "task")]
         var order = column(status, in: moving.projectID).map(\.id).filter { $0 != id }
@@ -231,23 +254,27 @@ public final class Store: ObservableObject {
             order.append(id)
         }
         let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        let newOwner = moving.status != status && !moving.owners.contains(actor)
         var changed = tasks
         for i in changed.indices {
             if let position = positions[changed[i].id] { changed[i].position = position }
-            if changed[i].id == id { (changed[i].status, changed[i].updated) = (status, now(after: moving.updated)) }
+            guard changed[i].id == id else { continue }
+            (changed[i].status, changed[i].updated) = (status, now(after: moving.updated))
+            if newOwner { changed[i].owners.append(actor) }
         }
         try records.transaction {
             for (new, old) in zip(changed, tasks) where new != old { try records.update(new) }
+            if newOwner { try records.addOwner(actor, to: id) }
         }
         tasks = changed
-        log.info("Task \(key(for: moving)) \(moving.status == status ? "reordered in" : "moved to") \(status.rawValue)")
+        logChange("Task \(key(for: moving)) \(moving.status == status ? "reordered in" : "moved to") \(status.rawValue)")
     }
 
     public func deleteTask(_ id: String) throws {
         let i = try index(of: id, in: tasks, "task")
         try records.deleteTask(id)
         let task = tasks.remove(at: i)
-        log.info("Task \(key(for: task)) deleted")
+        logChange("Task \(key(for: task)) deleted")
     }
 
     // MARK: Specs
@@ -272,7 +299,7 @@ public final class Store: ObservableObject {
                         created: now, updated: now)
         try records.insert(spec)
         specs.insert(spec, at: 0)
-        log.info("Spec \(spec.id) created")
+        logChange("Spec \(spec.id) created")
         return spec
     }
 
@@ -289,7 +316,7 @@ public final class Store: ObservableObject {
         }
         try records.transaction { try new.forEach(records.insert) }
         specs.insert(contentsOf: new, at: 0)
-        log.info("\(new.count) specs imported into \(project.key)")
+        logChange("\(new.count) specs imported into \(project.key)")
         return new
     }
 
@@ -311,6 +338,67 @@ public final class Store: ObservableObject {
         _ = try index(of: id, in: specs, "spec")
         try records.deleteSpec(id)
         try reload()
-        log.info("Spec \(id) deleted")
+        logChange("Spec \(id) deleted")
+    }
+
+    // MARK: Agents
+
+    public func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
+
+    /// The agents of a project, oldest first. A search looks in the name and the instructions.
+    public func agents(in projectID: String, matching search: String = "") -> [Agent] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return agents.filter {
+            $0.projectID == projectID && (query.isEmpty || "\($0.name) \($0.body)".localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    /// Agents are known by name, so a name has to point to one agent in the project, whatever its capital letters.
+    public func agent(named name: String, in projectID: String) -> Agent? {
+        agents.first { $0.projectID == projectID && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private func validAgentName(_ text: String, in projectID: String, except id: String? = nil) throws -> String {
+        let name = try requiredTitle(text, "An agent needs a name.")
+        guard name.count <= 60 else { throw StoreError.invalid("An agent's name can have up to 60 characters.") }
+        guard name.caseInsensitiveCompare(Actor.adminName) != .orderedSame else {
+            throw StoreError.invalid("The name \(Actor.adminName) belongs to the person using the app.")
+        }
+        if let taken = agent(named: name, in: projectID), taken.id != id {
+            throw StoreError.conflict("This project already has an agent named \(taken.name).")
+        }
+        return name
+    }
+
+    @discardableResult
+    public func addAgent(projectID: String, name: String, body: String = Agent.template) throws -> Agent {
+        _ = try index(of: projectID, in: projects, "project")
+        let name = try validAgentName(name, in: projectID), now = now()
+        let agent = Agent(id: UUID().uuidString, projectID: projectID, name: name, body: body, created: now, updated: now)
+        try records.insert(agent)
+        agents.append(agent)
+        logChange("Agent \"\(name)\" created")
+        return agent
+    }
+
+    public func update(_ changed: Agent) throws {
+        let i = try index(of: changed.id, in: agents, "agent")
+        let old = agents[i]
+        guard changed != old else { return }
+        var agent = changed
+        if agent.name != old.name { agent.name = try validAgentName(agent.name, in: agent.projectID, except: agent.id) }
+        agent.updated = now(after: agent.updated)
+        try records.update(agent)
+        if agent.name != old.name { logChange("Agent \"\(old.name)\" renamed to \"\(agent.name)\"") }
+        agents[i] = agent
+        if agent.body != old.body { logEdit("Agent \"\(agent.name)\"", [("text", true)]) }
+    }
+
+    /// The agent also stops being an owner of tasks.
+    public func deleteAgent(_ id: String) throws {
+        let name = agents[try index(of: id, in: agents, "agent")].name
+        try records.deleteAgent(id)
+        try reload()
+        logChange("Agent \"\(name)\" deleted")
     }
 }

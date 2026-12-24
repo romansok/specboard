@@ -38,6 +38,7 @@ struct RootView: View {
                     switch ui.tab {
                     case .board: BoardView(project: project)
                     case .specs: SpecsView(project: project)
+                    case .agents: AgentsView(project: project)
                     }
                 }
                 .background(Theme.canvas)
@@ -46,7 +47,7 @@ struct RootView: View {
                 ContentUnavailableView {
                     Label("No project open", systemImage: "square.stack.3d.up")
                 } description: {
-                    Text("Each project has a task board and specs.")
+                    Text("Each project has a task board, specs and agents.")
                 } actions: {
                     Button("New Project") { ui.sheet = .newProject }.buttonStyle(.borderedProminent).tint(Theme.action)
                 }
@@ -64,13 +65,15 @@ struct RootView: View {
                 case .renameProject(let project): ProjectForm(existing: project)
                 case .newTask(let status, let specID): NewTaskForm(status: status, specID: specID)
                 case .importSpecs(let urls, let projectID): ImportForm(urls: urls, projectID: projectID)
+                case .newAgent: AgentForm(existing: nil)
+                case .renameAgent(let agent): AgentForm(existing: agent)
                 }
             }
         }
         .confirmationDialog("Delete the project \"\((deleting?.name ?? "").isolated)\"?", isPresented: .init(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { project in
             Button("Delete Project", role: .destructive) { ui.attempt { try store.deleteProject(project.id) } }
-        } message: { _ in Text("All of its tasks and specs will be permanently deleted.") }
+        } message: { _ in Text("All of its tasks, specs and agents will be permanently deleted.") }
         .alert("Something went wrong", isPresented: .init(
             get: { ui.errorMessage != nil }, set: { if !$0 { ui.errorMessage = nil } })) {
             Button("Close") {}
@@ -82,6 +85,7 @@ struct RootView: View {
             Picker("View", selection: $ui.tab) {
                 Text("Board").tag(UI.Tab.board)
                 Text("Specs").tag(UI.Tab.specs)
+                Text("Agents").tag(UI.Tab.agents)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             Spacer()
@@ -100,13 +104,18 @@ struct RootView: View {
                 Button { ui.chooseSpecs(for: project.id) } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Import Markdown files or a folder")
             }
-            Button {
-                if ui.tab == .board { ui.sheet = .newTask(.todo, specID: nil) }
-                else { ui.addSpec(to: project.id, in: store) }
-            } label: { Label(ui.tab == .board ? "New Task" : "New Spec", systemImage: "plus") }
+            newButton(project)
                 .buttonStyle(.borderedProminent).tint(Theme.action)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    @ViewBuilder private func newButton(_ project: Project) -> some View {
+        switch ui.tab {
+        case .board: Button { ui.sheet = .newTask(.todo, specID: nil) } label: { Label("New Task", systemImage: "plus") }
+        case .specs: Button { ui.addSpec(to: project.id, in: store) } label: { Label("New Spec", systemImage: "plus") }
+        case .agents: Button { ui.sheet = .newAgent } label: { Label("New Agent", systemImage: "plus") }
+        }
     }
 }
 

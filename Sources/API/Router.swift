@@ -3,7 +3,8 @@ import Foundation
 
 /// The addresses of the API.
 private enum Route {
-    case root, projects, project(String), tasks(project: String), specs(project: String), task(String), spec(String)
+    case root, projects, project(String), tasks(project: String), specs(project: String), agents(project: String)
+    case task(String), spec(String), agent(String)
 
     init?(_ path: [String]) {
         guard path.first == "v1" else { return nil }
@@ -13,6 +14,8 @@ private enum Route {
         case 3 where path[1] == "projects": self = .project(path[2])
         case 3 where path[1] == "tasks": self = .task(path[2])
         case 3 where path[1] == "specs": self = .spec(path[2])
+        case 3 where path[1] == "agents": self = .agent(path[2])
+        case 4 where path[1] == "projects" && path[3] == "agents": self = .agents(project: path[2])
         case 4 where path[1] == "projects" && path[3] == "tasks": self = .tasks(project: path[2])
         case 4 where path[1] == "projects" && path[3] == "specs": self = .specs(project: path[2])
         default: return nil
@@ -32,7 +35,8 @@ public struct Router {
             return .error(403, "forbidden", "Only programs on this Mac can use the API, not web pages.")
         }
         do {
-            return try route(request)
+            guard let route = Route(request.path) else { return .error(404, "not_found", "There is nothing at this address.") }
+            return try store.acting(as: try actor(request, at: route)) { try respond(to: request, at: route) }
         } catch let error as StoreError {
             switch error {
             case .notFound: return .error(404, "not_found", error.localizedDescription)
@@ -44,8 +48,27 @@ public struct Router {
         }
     }
 
-    private func route(_ request: Request) throws -> Response {
-        switch Route(request.path) {
+    /// Requests that don't name an agent belong to the admin, whose programs these are.
+    private func actor(_ request: Request, at route: Route) throws -> Actor {
+        guard let name = request.agentName else { return .admin }
+        let projectID: String? = switch route {
+        case .root, .projects: nil
+        case .project(let ref), .tasks(let ref), .specs(let ref), .agents(let ref): try project(ref).id
+        case .task(let ref): try task(ref).projectID
+        case .spec(let ref): try spec(ref).projectID
+        case .agent(let ref): try agent(ref).projectID
+        }
+        // The list of projects belongs to no project, so there any agent will do.
+        let projects = projectID.map { [$0] } ?? store.projects.map(\.id)
+        guard let agent = projects.lazy.compactMap({ store.agent(named: name, in: $0) }).first else {
+            let known = projects.flatMap { store.agents(in: $0) }.map(\.name).joined(separator: ", ")
+            throw StoreError.invalid("There is no agent named \"\(name)\" here. \(known.isEmpty ? "There are no agents yet." : "The agents are: \(known).")")
+        }
+        return .agent(agent.id)
+    }
+
+    private func respond(to request: Request, at route: Route) throws -> Response {
+        switch route {
         case .root:
             return try methods(request, ["GET": { ok(["app": "Specboard", "version": 1]) }])
         case .projects:
@@ -78,8 +101,17 @@ public struct Router {
                 "PATCH": { try editSpec(try spec(ref), request) },
                 "DELETE": { try store.deleteSpec(try spec(ref).id); return deleted },
             ])
-        case nil:
-            return .error(404, "not_found", "There is nothing at this address.")
+        case .agents(let projectRef):
+            return try methods(request, [
+                "GET": { try listAgents(try project(projectRef), request) },
+                "POST": { try createAgent(try project(projectRef), request) },
+            ])
+        case .agent(let ref):
+            return try methods(request, [
+                "GET": { ok(store.json(try agent(ref))) },
+                "PATCH": { try editAgent(try agent(ref), request) },
+                "DELETE": { try store.deleteAgent(try agent(ref).id); return deleted },
+            ])
         }
     }
 
@@ -106,6 +138,11 @@ public struct Router {
     }
     private func spec(_ ref: String) throws -> Spec {
         guard let match = store.spec(ref) else { throw StoreError.notFound("spec") }
+        return match
+    }
+
+    private func agent(_ ref: String) throws -> Agent {
+        guard let match = store.agent(ref) else { throw StoreError.notFound("agent") }
         return match
     }
 
@@ -140,10 +177,13 @@ public struct Router {
     // MARK: Tasks
 
     private func listTasks(_ project: Project, _ request: Request) throws -> Response {
-        let filters = try filters(request, ["status", "specId", "search"])
+        let filters = try filters(request, ["status", "specId", "owner", "search"])
         let statuses = try filters["status"].map { [try parseChoice($0, "status", \Status.rawValue)] } ?? Status.allCases
         let tasks = statuses.flatMap { store.column($0, in: project.id, matching: filters["search"] ?? "") }
-        return ok(tasks.filter { filters["specId"] == nil || $0.specID == filters["specId"] }.map(store.json))
+        return ok(tasks.filter { task in
+            (filters["specId"] == nil || task.specID == filters["specId"])
+                && (filters["owner"].map { owner in task.owners.contains { store.name(of: $0).caseInsensitiveCompare(owner) == .orderedSame } } ?? true)
+        }.map(store.json))
     }
 
     private func createTask(_ project: Project, _ request: Request) throws -> Response {
@@ -200,5 +240,28 @@ public struct Router {
         if let status = try fields.choice("status", \SpecStatus.rawValue) { changed.status = status }
         try store.update(changed)
         return ok(store.json(try self.spec(spec.id)))
+    }
+
+    // MARK: Agents
+
+    private func listAgents(_ project: Project, _ request: Request) throws -> Response {
+        let filters = try filters(request, ["search"])
+        return ok(store.agents(in: project.id, matching: filters["search"] ?? "").map { store.json($0, withBody: false) })
+    }
+
+    private func createAgent(_ project: Project, _ request: Request) throws -> Response {
+        let fields = try Fields(request.body, allowed: ["name", "body"])
+        guard let body = try fields.string("body") else { throw StoreError.invalid("\"body\" is required.") }
+        return Response(status: 201, json: store.json(try store.addAgent(projectID: project.id, name: fields.requiredTitle("name"), body: body)))
+    }
+
+    private func editAgent(_ agent: Agent, _ request: Request) throws -> Response {
+        let fields = try Fields(request.body, allowed: ["name", "body", "ifUpdatedAt"])
+        try checkUnchanged(fields, since: agent.updated)
+        var changed = agent
+        if let name = try fields.title("name") { changed.name = name }
+        if let body = try fields.string("body") { changed.body = body }
+        try store.update(changed)
+        return ok(store.json(try self.agent(agent.id)))
     }
 }

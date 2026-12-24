@@ -233,6 +233,17 @@ func checkWindows(in dir: URL) throws {
     check(pressReturn(in: taskTitle) && store.tasks.first?.title == "כפתור" && store.tasks.first?.status == .inProgress && ui.taskID == store.tasks.first?.id, "Return creates the task and opens it")
     guard let task = store.tasks.first else { return }
 
+    let newAgent = open(AgentForm(existing: nil)), agentName = field("For example: backend-developer", in: newAgent)
+    type("admin", in: agentName)
+    check(pressReturn(in: agentName) && store.agents.isEmpty, "a name that can't be used doesn't create an agent")
+    type("2", in: agentName)
+    check(pressReturn(in: agentName) && store.agents.map(\.name) == ["admin2"] && ui.tab == .agents && ui.agentID == store.agents.first?.id, "Return creates the agent and opens it")
+    let renameAgent = open(AgentForm(existing: store.agents.first)), newAgentName = field("For example: backend-developer", in: renameAgent)
+    wait(2, until: { newAgentName?.stringValue == "admin2" })
+    type("ב", in: newAgentName)
+    check(pressReturn(in: newAgentName) && store.agents.map(\.name) == ["admin2ב"], "renaming an agent")
+    ui.tab = .board
+
     let main = open(RootView()), title = field("Title", in: main), labels = field("For example: design, research", in: main)
     check(type(" כניסה", in: title) && type("ui, עיצוב ,", in: labels), "typing in an open task never leaves the field")
     check(store.task(task.id)?.title == "כפתור כניסה" && store.task(task.id)?.labels == ["ui", "עיצוב"] && labels?.stringValue == "ui, עיצוב ,", "typing in an open task is saved")

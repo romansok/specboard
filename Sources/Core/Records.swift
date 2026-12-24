@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
 
     init(file: URL) throws {
         db = try Database(path: file.path)
@@ -12,7 +12,12 @@ final class Records {
         guard version <= Self.schemaVersion else {
             throw DatabaseError(message: "This data was created by a newer version of Specboard.")
         }
-        if version == 0 { try createSchema() }
+        guard version < Self.schemaVersion else { return }
+        try db.transaction {
+            if version < 1 { try createFirstTables() }
+            try createAgentTables()
+            try db.run("PRAGMA user_version = \(Self.schemaVersion)")
+        }
     }
 
     /// Makes several writes as one: if any of them throws, none is kept.
@@ -43,13 +48,14 @@ final class Records {
         try db.run("UPDATE projects SET name=?,next_number=? WHERE id=?", [.text(project.name), .int(project.nextNumber), .text(project.id)])
     }
 
-    /// Also deletes the project's tasks and specs.
+    /// Also deletes the project's tasks, specs and agents.
     func deleteProject(_ id: String) throws { try db.run("DELETE FROM projects WHERE id=?", [.text(id)]) }
 
     // MARK: Tasks. Their table is called items, and its columns keep the names they had in the first version.
 
     func tasks() throws -> [BoardTask] {
-        try db.run("SELECT * FROM items ORDER BY position, number").map {
+        let owners = Dictionary(grouping: try db.run("SELECT * FROM task_owners ORDER BY rowid")) { $0["task_id"]!.string }
+        return try db.run("SELECT * FROM items ORDER BY position, number").map {
             BoardTask(id: $0["id"]!.string, projectID: $0["project_id"]!.string, number: $0["number"]!.integer,
                       title: $0["title"]!.string, description: $0["body"]!.string,
                       status: Status(rawValue: $0["status"]!.string) ?? .backlog,
@@ -57,6 +63,7 @@ final class Records {
                       type: TaskType(rawValue: $0["kind"]!.string) ?? .task,
                       labels: BoardTask.labels(from: $0["labels"]!.string),
                       specID: $0["spec_id"]!.optionalString, position: $0["position"]!.integer,
+                      owners: (owners[$0["id"]!.string] ?? []).map { $0["agent_id"]!.optionalString.map(Actor.agent) ?? .admin },
                       created: $0["created"]!.date, updated: $0["updated"]!.date)
         }
     }
@@ -78,6 +85,12 @@ final class Records {
     }
 
     func deleteTask(_ id: String) throws { try db.run("DELETE FROM items WHERE id=?", [.text(id)]) }
+
+    func addOwner(_ owner: Actor, to taskID: String) throws {
+        // The admin has no record, so no id.
+        let agentID: String? = if case .agent(let id) = owner { id } else { nil }
+        try db.run("INSERT INTO task_owners (task_id,agent_id) VALUES (?,?)", [.text(taskID), .optional(agentID)])
+    }
 
     // MARK: Specs
 
@@ -103,30 +116,65 @@ final class Records {
     /// Linked tasks are kept and only lose the link.
     func deleteSpec(_ id: String) throws { try db.run("DELETE FROM specs WHERE id=?", [.text(id)]) }
 
+    // MARK: Agents
+
+    func agents() throws -> [Agent] {
+        try db.run("SELECT * FROM agents ORDER BY created").map {
+            Agent(id: $0["id"]!.string, projectID: $0["project_id"]!.string, name: $0["name"]!.string,
+                  body: $0["body"]!.string, created: $0["created"]!.date, updated: $0["updated"]!.date)
+        }
+    }
+
+    func insert(_ agent: Agent) throws {
+        try db.run("INSERT INTO agents (id,project_id,name,body,created,updated) VALUES (?,?,?,?,?,?)",
+                   [.text(agent.id), .text(agent.projectID), .text(agent.name), .text(agent.body), .date(agent.created), .date(agent.updated)])
+    }
+
+    func update(_ agent: Agent) throws {
+        try db.run("UPDATE agents SET name=?,body=?,updated=? WHERE id=?",
+                   [.text(agent.name), .text(agent.body), .date(agent.updated), .text(agent.id)])
+    }
+
+    /// The agent also stops being an owner of tasks.
+    func deleteAgent(_ id: String) throws { try db.run("DELETE FROM agents WHERE id=?", [.text(id)]) }
+
     // MARK: Schema
 
-    private func createSchema() throws {
-        try db.transaction {
-            try db.run("""
-            CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
-              next_number INTEGER NOT NULL, created REAL NOT NULL)
-            """)
-            try db.run("""
-            CREATE TABLE specs (id TEXT PRIMARY KEY,
-              project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-              title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
-              created REAL NOT NULL, updated REAL NOT NULL)
-            """)
-            try db.run("""
-            CREATE TABLE items (id TEXT PRIMARY KEY,
-              project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-              number INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
-              priority INTEGER NOT NULL, kind TEXT NOT NULL, labels TEXT NOT NULL,
-              spec_id TEXT REFERENCES specs(id) ON DELETE SET NULL,
-              position INTEGER NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
-              UNIQUE (project_id, number))
-            """)
-            try db.run("PRAGMA user_version = \(Self.schemaVersion)")
-        }
+    private func createFirstTables() throws {
+        try db.run("""
+        CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+          next_number INTEGER NOT NULL, created REAL NOT NULL)
+        """)
+        try db.run("""
+        CREATE TABLE specs (id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
+          created REAL NOT NULL, updated REAL NOT NULL)
+        """)
+        try db.run("""
+        CREATE TABLE items (id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          number INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
+          priority INTEGER NOT NULL, kind TEXT NOT NULL, labels TEXT NOT NULL,
+          spec_id TEXT REFERENCES specs(id) ON DELETE SET NULL,
+          position INTEGER NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+          UNIQUE (project_id, number))
+        """)
+    }
+
+    /// Added in the second version.
+    private func createAgentTables() throws {
+        try db.run("""
+        CREATE TABLE agents (id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+          UNIQUE (project_id, name))
+        """)
+        // No agent means the admin.
+        try db.run("""
+        CREATE TABLE task_owners (task_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE)
+        """)
+        try db.run("CREATE UNIQUE INDEX one_ownership ON task_owners (task_id, ifnull(agent_id, ''))")
     }
 }

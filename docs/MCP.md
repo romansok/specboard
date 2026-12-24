@@ -1,6 +1,6 @@
 # Specboard MCP server
 
-Lets an AI assistant, such as Claude, work with your projects, tasks and specs. It is a small program inside the app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) and passes requests to the [local API](API.md).
+Lets an AI assistant, such as Claude, work with your projects, tasks, specs and agents. It is a small program inside the app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) and passes requests to the [local API](API.md).
 
 - Specboard has to be open. If it is closed, the assistant is told to ask you to open it.
 - Changes appear in the app right away.
@@ -35,14 +35,32 @@ Any app that can start a local (stdio) MCP server works. Most use a settings fil
 }
 ```
 
+## Agents
+
+An agent is a name with Markdown instructions, kept in the project's **Agents** tab. An assistant works on tasks and specs as one of them:
+
+1. It finds a suitable agent with `list_agents` and reads its instructions with `get_agent`.
+2. It sends the agent's name as `actingAs` with every call.
+3. If no agent fits, it asks you whether to create one.
+
+`actingAs` is required for creating and editing tasks and specs, and for editing agents. It is optional for reading, for projects, and for creating an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
+
+Whoever changes a task's status becomes one of its **owners**: an agent, or `admin` when you do it in the app. A task can have several owners. The app's log lists everything an agent does under its name (**Help → Open Log File**):
+
+```
+2026-12-24T20:10:41.204+0200 INFO  agent "backend-developer": Task WEB-5 moved to in_progress
+```
+
 ## Tools
+
+Every tool also takes `actingAs`, described above.
 
 | Tool | What it does | Arguments (**required** in bold) |
 |---|---|---|
 | `list_projects` | Lists all projects | |
 | `create_project` | Creates a project | **`name`**, `key` |
 | `rename_project` | Changes a project's name | **`project`**, **`name`** |
-| `list_tasks` | Lists a project's tasks in board order | **`project`**, `status`, `specId`, `search` |
+| `list_tasks` | Lists a project's tasks in board order | **`project`**, `status`, `specId`, `owner`, `search` |
 | `get_task` | Reads one task | **`task`** |
 | `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specId` |
 | `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `ifUpdatedAt` |
@@ -50,15 +68,19 @@ Any app that can start a local (stdio) MCP server works. Most use a settings fil
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |
 | `update_spec` | Edits a spec | **`spec`**, `title`, `body`, `status`, `ifUpdatedAt` |
+| `list_agents` | Lists a project's agents, each with a one-line summary | **`project`**, `search` |
+| `get_agent` | Reads one agent with its instructions | **`agent`** |
+| `create_agent` | Adds an agent | **`project`**, **`name`**, **`body`** |
+| `update_agent` | Edits an agent | **`agent`**, `name`, `body`, `ifUpdatedAt` |
 
-- `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` is an id.
+- `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` and `agent` are ids.
 - `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
 - `labels` is a list, such as `["ui", "login"]`. In `update_task` it replaces the whole list.
 - The fields, their values and defaults are the same as in the [API](API.md). Results are the API's JSON.
 
 ## Protecting your text
 
-To replace the `body` of a spec or the `description` of a task, the assistant must also send `ifUpdatedAt`: the time of the version it read. If you edited the record since then, nothing is saved, and the assistant is told to read it again and merge.
+To replace the `body` of a spec or an agent, or the `description` of a task, the assistant must also send `ifUpdatedAt`: the time of the version it read. If you edited the record since then, nothing is saved, and the assistant is told to read it again and merge.
 
 Other fields, such as a title or status, can be changed without it, and the last edit wins.
 

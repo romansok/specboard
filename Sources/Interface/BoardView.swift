@@ -110,6 +110,11 @@ private struct CardView: View {
                     ForEach(Array(task.labels.prefix(3).enumerated()), id: \.offset) { Pill(text: $1, color: Theme.blue) }
                 }
             }
+            if !task.owners.isEmpty {
+                Label { Text(store.ownerNames(of: task)).lineLimit(1) } icon: { Image(systemName: "person") }
+                    .font(.callout).foregroundStyle(.secondary)
+                    .help("Owners: \(store.ownerNames(of: task))")
+            }
             // In a narrow column the priority gets its own line instead of being cut.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) { reference; Spacer(minLength: 0); priority }
@@ -188,6 +193,12 @@ private struct TaskDetail: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
+                Text("Owners").font(.callout).foregroundStyle(.secondary)
+                Text(task.owners.isEmpty ? "None yet. Whoever changes the status becomes an owner." : store.ownerNames(of: task))
+                    .foregroundStyle(task.owners.isEmpty ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Labels, separated by commas").font(.callout).foregroundStyle(.secondary)
                 LabelsField(labels: field(\.labels)).boxed()
             }
@@ -201,6 +212,11 @@ private struct TaskDetail: View {
         .padding(16)
         .confirmDelete($confirming, task: task)
     }
+}
+
+private extension Store {
+    /// Each name keeps its own direction, so Hebrew and English names don't change places.
+    func ownerNames(of task: BoardTask) -> String { task.owners.map { name(of: $0).isolated }.joined(separator: ", ") }
 }
 
 private struct LabelsField: View {

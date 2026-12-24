@@ -83,6 +83,8 @@ public struct BoardTask: Identifiable, Equatable {
     public var labels: [String]
     public var specID: String?
     public var position: Int
+    /// Everyone who changed the task's status, in the order they first did.
+    public var owners: [Actor]
     public let created: Date
     public var updated: Date
 
@@ -102,12 +104,6 @@ public struct Spec: Identifiable, Equatable {
     public var status: SpecStatus
     public let created: Date
     public var updated: Date
-
-    /// The spec as a Markdown file, with its title as the first heading.
-    public var markdown: String { "# \(title)\n\n\(body)\n" }
-
-    /// A name for the Markdown file. A slash would make it a folder.
-    public var fileName: String { title.replacingOccurrences(of: "/", with: "-") + ".md" }
 
     public static let template = """
     ## מטרה

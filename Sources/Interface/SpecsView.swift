@@ -1,7 +1,5 @@
-import AppKit
 import Core
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SpecsView: View {
     @EnvironmentObject private var store: Store
@@ -51,10 +49,8 @@ struct SpecsView: View {
 }
 
 private struct SpecEditor: View {
-    enum Mode: String { case write, split, read }
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
-    @AppStorage("specMode") private var mode = Mode.split
     @ViewState private var confirming = false
     let spec: Spec
 
@@ -70,17 +66,9 @@ private struct SpecEditor: View {
                     ForEach(SpecStatus.allCases) { Text($0.label).tag($0) }
                 }
                 .labelsHidden().fixedSize()
-                Picker("View", selection: $mode) {
-                    Text("Write").tag(Mode.write)
-                    Text("Split").tag(Mode.split)
-                    Text("Read").tag(Mode.read)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                MarkdownModePicker()
                 Menu {
-                    Button("Copy as Markdown") {
-                        NSPasteboard.general.copy(spec.markdown)
-                    }
-                    Button("Export as Markdown…", action: export)
+                    MarkdownExportButtons(document: spec, logName: "Spec \(spec.id)")
                     Divider()
                     Button("Delete…", role: .destructive) { confirming = true }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -88,18 +76,7 @@ private struct SpecEditor: View {
             }
             .padding(12)
             Divider()
-            HStack(spacing: 0) {
-                if mode != .read { BidiEditor(text: field(\.body), label: "Spec content").frame(maxWidth: .infinity) }
-                if mode == .split { Divider() }
-                if mode != .write {
-                    MarkdownView(source: spec.body) { line in
-                        field(\.body).wrappedValue = Markdown.toggle(spec.body, line: line)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .background(Theme.page)
+            MarkdownPane(text: field(\.body), label: "Spec content")
             Divider()
             linkedTasks
         }
@@ -143,16 +120,5 @@ private struct SpecEditor: View {
             }
         }
         .padding(12)
-    }
-
-    private func export() {
-        let panel = NSSavePanel()
-        if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
-        panel.nameFieldStringValue = spec.fileName
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        ui.attempt(failure: "The export failed") {
-            try spec.markdown.write(to: url, atomically: true, encoding: .utf8)
-            ui.log.info("Spec \(spec.id) exported")
-        }
     }
 }

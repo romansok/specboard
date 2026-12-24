@@ -22,7 +22,7 @@ public struct AppConnection: Sendable {
     public init(folder: URL) { self.folder = folder }
 
     /// Returns the JSON of the answer. `path` is relative to the API's address.
-    func send(_ method: String, _ path: [String], query: [String: String] = [:], body: [String: Any]? = nil) async throws -> Data {
+    func send(_ method: String, _ path: [String], query: [String: String] = [:], body: [String: Any]? = nil, agent: String? = nil) async throws -> Data {
         // Read every time: the app may have been opened again at another address.
         guard let address = ConnectionFile(in: folder).read(), ["127.0.0.1", "localhost"].contains(address.host()) else { throw Self.notOpen }
         // After the app closes, another program could be using its port. Nothing is sent before this check.
@@ -37,14 +37,15 @@ public struct AppConnection: Sendable {
             parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
             url = parts.url!
         }
-        let answer = try await exchange(method, url, body: body.map { try JSONSerialization.data(withJSONObject: $0) })
+        let answer = try await exchange(method, url, body: body.map { try JSONSerialization.data(withJSONObject: $0) }, agent: agent)
         guard answer.status < 300 else { throw ToolError(Self.errorMessage(answer.data) ?? "The app answered with an error (\(answer.status)).") }
         return answer.data
     }
 
-    private func exchange(_ method: String, _ url: URL, body: Data? = nil) async throws -> (status: Int, data: Data) {
+    private func exchange(_ method: String, _ url: URL, body: Data? = nil, agent: String? = nil) async throws -> (status: Int, data: Data) {
         var request = URLRequest(url: url)
         (request.httpMethod, request.httpBody) = (method, body)
+        request.setValue(agent?.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-Specboard-Agent")
         do {
             let (data, response) = try await Self.session.data(for: request)
             return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
