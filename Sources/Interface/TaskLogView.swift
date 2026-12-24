@@ -30,8 +30,7 @@ private struct ChangeCard: View {
     @ViewState private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Byline(author: change.author, time: change.time)
+        ActivityCard(author: change.author, time: change.time) {
             switch change.field {
             case .created:
                 Text("Created the task")
@@ -51,9 +50,6 @@ private struct ChangeCard: View {
             }
         }
         .textSelection(.enabled)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func text(_ title: String, _ value: String?) -> some View {

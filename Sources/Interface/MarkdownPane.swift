@@ -4,10 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// How a Markdown text is shown. One choice for specs and agents, kept between launches.
-enum MarkdownMode: String { case write, split, read }
+enum MarkdownMode: String {
+    case write, split, read
+    /// Where the choice is saved. The name is from before there were agents.
+    static let key = "specMode"
+}
 
 struct MarkdownModePicker: View {
-    @AppStorage("specMode") private var mode = MarkdownMode.split
+    @AppStorage(MarkdownMode.key) private var mode = MarkdownMode.split
 
     var body: some View {
         Picker("View", selection: $mode) {
@@ -21,7 +25,7 @@ struct MarkdownModePicker: View {
 
 /// Edits and shows a Markdown text, side by side or one at a time.
 struct MarkdownPane: View {
-    @AppStorage("specMode") private var mode = MarkdownMode.split
+    @AppStorage(MarkdownMode.key) private var mode = MarkdownMode.split
     @Binding var text: String
     let label: String
 

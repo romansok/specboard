@@ -17,7 +17,7 @@ final class Records {
             if version < 1 { try createFirstTables() }
             if version < 2 { try createAgentTables() }
             if version < 3 { try createCommentTable() }
-            try createHistoryTable()
+            if version < 4 { try createHistoryTable() }
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }

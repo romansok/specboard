@@ -17,7 +17,7 @@ A Mac app for managing tasks, writing specs and organizing AI agents, with full 
 
 ## Code structure
 
-- `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store`, which checks the rules, saves it through `Records` (the only file with SQL), and throws `StoreError` or `DatabaseError` if the change is refused
+- `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store` (one file for each subject), which checks the rules, saves it through `Records` (the only file with SQL), and throws `StoreError` or `DatabaseError` if the change is refused
 - `Sources/API`: the local API server. It uses the same `Store` as the interface, so changes appear right away
 - `Sources/MCP`: the MCP server. It turns an assistant's requests into API requests. `Sources/SpecboardMCP` is the small program inside the app that runs it
 - `Sources/Interface`: the interface. What is on screen is kept in `UI`, and forms being filled in are in `Drafts.swift`. User actions go through `ui.attempt`, which shows any error

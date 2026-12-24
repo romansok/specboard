@@ -6,41 +6,20 @@ struct SpecsView: View {
     @EnvironmentObject private var ui: UI
     let project: Project
 
-    private var specs: [Spec] { store.specs(in: project.id, matching: ui.search) }
-
-    /// The chosen spec, or the first one, so the editor is never empty while specs exist.
-    private var selected: Spec? {
-        store.specs.first { $0.id == ui.specID && $0.projectID == project.id } ?? specs.first
-    }
-
     var body: some View {
-        let selected = selected
-        if store.specs.contains(where: { $0.projectID == project.id }) {
-            HStack(spacing: 0) {
-                List(specs, selection: Binding(get: { selected?.id }, set: { if let id = $0 { ui.specID = id } })) { spec in
-                    VStack(alignment: .leading, spacing: 3) {
-                        BidiText(spec.title).lineLimit(2)
-                        Pill(text: spec.status.label, color: spec.status.color)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .scrollContentBackground(.hidden)
-                .frame(width: 210)
-                .overlay { if specs.isEmpty { Text("No results").foregroundStyle(.secondary) } }
-                Divider()
-                if let spec = selected {
-                    SpecEditor(spec: spec).id(spec.id)
-                } else {
-                    Text("Choose a spec from the list").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
+        let specs = store.specs(in: project.id)
+        if !specs.isEmpty {
+            RecordBrowser(all: specs, matching: store.specs(in: project.id, matching: ui.search), chosenID: $ui.specID, prompt: "Choose a spec from the list") { spec in
+                BidiText(spec.title).lineLimit(2)
+                Pill(text: spec.status.label, color: spec.status.color)
+            } editor: { SpecEditor(spec: $0) }
         } else {
             ContentUnavailableView {
                 Label("No specs yet", systemImage: "doc.text")
             } description: {
                 Text("A new spec starts from a template: goal, requirements, plan and success criteria.")
             } actions: {
-                Button("New Spec") { ui.specID = ui.attempt { try store.addSpec(projectID: project.id) }?.id }.buttonStyle(.borderedProminent).tint(Theme.action)
+                Button("New Spec") { ui.addSpec(to: project.id, in: store) }.buttonStyle(.borderedProminent).tint(Theme.action)
                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

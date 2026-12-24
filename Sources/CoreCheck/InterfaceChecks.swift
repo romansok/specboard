@@ -108,7 +108,7 @@ func checkDirections() {
 @MainActor
 func checkEditor() {
     func inline(_ text: String) -> String { String(MarkdownLayout.inline(text).characters) }
-    check(inline("ל-`POST /login`. **כן**\nrun `ls`") == "\u{200F}ל-\u{2066}POST /login\u{2069}. כן\n\u{200E}run \u{2066}ls\u{2069}" && inline("`קוד`") == "\u{200F}\u{2067}קוד\u{2069}" && inline("") == "\u{200F}", "code inside a sentence keeps its own direction")
+    check(inline("ל-`POST /login`. **כן**\nrun `ls`") == "\u{200F}ל-\u{2066}POST /login\u{2069}. כן\n\u{200E}run ls" && inline("`קוד`") == "\u{200F}קוד" && inline("run `קוד` now") == "\u{200E}run \u{2067}קוד\u{2069} now" && inline("") == "\u{200F}", "code inside a sentence keeps its own direction")
     var saved = ""
     let editor = BidiEditor(text: Binding(get: { saved }, set: { saved = $0 }), label: "x"), coordinator = editor.makeCoordinator()
     let view = NSTextView(usingTextLayoutManager: false), undo = UndoManager()

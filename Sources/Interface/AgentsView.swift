@@ -6,34 +6,13 @@ struct AgentsView: View {
     @EnvironmentObject private var ui: UI
     let project: Project
 
-    private var agents: [Agent] { store.agents(in: project.id, matching: ui.search) }
-
-    /// The chosen agent, or the first one, so the editor is never empty while agents exist.
-    private var selected: Agent? {
-        store.agents.first { $0.id == ui.agentID && $0.projectID == project.id } ?? agents.first
-    }
-
     var body: some View {
-        let selected = selected
-        if store.agents.contains(where: { $0.projectID == project.id }) {
-            HStack(spacing: 0) {
-                List(agents, selection: Binding(get: { selected?.id }, set: { if let id = $0 { ui.agentID = id } })) { agent in
-                    VStack(alignment: .leading, spacing: 3) {
-                        BidiText(agent.name).lineLimit(2)
-                        BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .scrollContentBackground(.hidden)
-                .frame(width: 210)
-                .overlay { if agents.isEmpty { Text("No results").foregroundStyle(.secondary) } }
-                Divider()
-                if let agent = selected {
-                    AgentEditor(agent: agent).id(agent.id)
-                } else {
-                    Text("Choose an agent from the list").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
+        let agents = store.agents(in: project.id)
+        if !agents.isEmpty {
+            RecordBrowser(all: agents, matching: store.agents(in: project.id, matching: ui.search), chosenID: $ui.agentID, prompt: "Choose an agent from the list") { agent in
+                BidiText(agent.name).lineLimit(2)
+                BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            } editor: { AgentEditor(agent: $0) }
         } else {
             ContentUnavailableView {
                 Label("No agents yet", systemImage: "person.2")

@@ -46,19 +46,22 @@ enum MarkdownLayout {
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let lines = text.components(separatedBy: "\n").map { line in
+            let rtl = Markdown.isRTL(line) ?? true
             // The marks go in after parsing, so they cannot interfere with ** and other syntax.
-            AttributedString(Markdown.isRTL(line) ?? true ? "\u{200F}" : "\u{200E}")
-                + isolatingCode((try? AttributedString(markdown: line, options: options)) ?? AttributedString(line))
+            return AttributedString(rtl ? "\u{200F}" : "\u{200E}")
+                + isolatingCode((try? AttributedString(markdown: line, options: options)) ?? AttributedString(line), inRTL: rtl)
         }
         return lines.dropFirst().reduce(lines[0]) { $0 + AttributedString("\n") + $1 }
     }
 
     /// Code keeps its own direction. Otherwise signs at its edges, or where it wraps, move to the wrong side in a Hebrew sentence.
-    private static func isolatingCode(_ line: AttributedString) -> AttributedString {
+    /// Code in the direction of its line needs no marks, so it copies unchanged.
+    private static func isolatingCode(_ line: AttributedString, inRTL lineIsRTL: Bool) -> AttributedString {
         line.runs.reduce(into: AttributedString()) { result, run in
             let part = AttributedString(line[run.range])
             guard run.inlinePresentationIntent?.contains(.code) == true else { return result += part }
             let rtl = Markdown.isRTL(String(part.characters)) ?? false
+            guard rtl != lineIsRTL else { return result += part }
             result += AttributedString(rtl ? "\u{2067}" : "\u{2066}") + part + AttributedString("\u{2069}")
         }
     }

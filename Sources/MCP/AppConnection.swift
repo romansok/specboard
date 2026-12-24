@@ -45,7 +45,7 @@ public struct AppConnection: Sendable {
     private func exchange(_ method: String, _ url: URL, body: Data? = nil, agent: String? = nil) async throws -> (status: Int, data: Data) {
         var request = URLRequest(url: url)
         (request.httpMethod, request.httpBody) = (method, body)
-        request.setValue(agent?.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-Specboard-Agent")
+        request.setValue(agent?.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: Request.agentHeader)
         do {
             let (data, response) = try await Self.session.data(for: request)
             return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)

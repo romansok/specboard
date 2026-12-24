@@ -11,10 +11,10 @@ public struct Request {
         (self.method, self.path, self.query, self.headers, self.body) = (method, path, query, headers, body)
     }
 
-    static let agentHeader = "x-specboard-agent"
+    public static let agentHeader = "X-Specboard-Agent"
 
     /// The agent the caller says it is. Encoded like a web address, so it can hold any letters.
-    var agentName: String? { headers[Self.agentHeader].map { $0.removingPercentEncoding ?? $0 } }
+    var agentName: String? { headers[Self.agentHeader.lowercased()].map { $0.removingPercentEncoding ?? $0 } }
 
     /// False for requests made by a web page open in a browser. Those can reach this Mac's own address too.
     var isFromLocalProgram: Bool {
