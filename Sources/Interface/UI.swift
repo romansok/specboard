@@ -10,7 +10,7 @@ final class UI: ObservableObject {
     enum TaskSection: Hashable { case details, comments }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
-        case newAgent, renameAgent(Agent)
+        case newAgent, renameAgent(Agent), projectInstructions
         var id: String {
             switch self {
             case .newProject: "new-project"
@@ -19,6 +19,7 @@ final class UI: ObservableObject {
             case .importSpecs: "import"
             case .newAgent: "new-agent"
             case .renameAgent(let agent): agent.id
+            case .projectInstructions: "instructions"
             }
         }
     }

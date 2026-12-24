@@ -67,6 +67,7 @@ struct RootView: View {
                 case .importSpecs(let urls, let projectID): ImportForm(urls: urls, projectID: projectID)
                 case .newAgent: AgentForm(existing: nil)
                 case .renameAgent(let agent): AgentForm(existing: agent)
+                case .projectInstructions: ProjectInstructionsView(projectKey: store.project(ui.projectID)?.key)
                 }
             }
         }

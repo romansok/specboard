@@ -1,6 +1,7 @@
 @testable import API
 import Core
 import Foundation
+@testable import Interface
 @testable import MCP
 
 /// The MCP server, talking to a real API server the way an assistant's program does.
@@ -55,6 +56,10 @@ func checkMCP(in dir: URL) throws {
         return used == Set(tool.arguments.filter { $0.place == .path }.map(\.name)) && Set(tool.arguments.map(\.name)).count == tool.arguments.count
             && tool.arguments.filter { $0.place == .path }.allSatisfy(\.isRequired) && (tool.replacedText == nil || tool.arguments.contains { $0.name == "ifUpdatedAt" })
     }, "MCP tools are described consistently")
+
+    let instructions = ProjectInstructions.text(projectKey: "WEB")
+    let named = Set(instructions.split(separator: "`").map(String.init).filter { $0.contains("_") && !$0.contains(" ") })
+    check(named.count >= 5 && named.isSubset(of: names + Status.allCases.map(\.rawValue)) && instructions.contains("**WEB**") && ProjectInstructions.text(projectKey: nil).contains("{KEY}"), "the CLAUDE.md instructions name only tools and statuses that exist")
 
     // The app is closed, then something else is at its address, then it opens
     let closed = call("list_projects")

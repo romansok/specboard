@@ -35,6 +35,10 @@ Any app that can start a local (stdio) MCP server works. Most use a settings fil
 }
 ```
 
+## Instructions for your project
+
+Choose **Help → CLAUDE.md Instructions…** in Specboard, copy the text, and add it to the `CLAUDE.md` file of the project you work on. It tells Claude to take every task through the board: choose its agents, ask you before creating a new one, and keep the status, specs and comments up to date. The text already has the key of the project that is open in Specboard.
+
 ## Agents
 
 An agent is a name with Markdown instructions, kept in the project's **Agents** tab. An assistant works on tasks and specs as one of them:
@@ -42,6 +46,8 @@ An agent is a name with Markdown instructions, kept in the project's **Agents** 
 1. It finds a suitable agent with `list_agents` and reads its instructions with `get_agent`.
 2. It sends the agent's name as `actingAs` with every call.
 3. If no agent fits, it asks you whether to create one.
+
+A task can have several agents, for example one that builds and another that tests. The assistant does each part under the name of the agent it belongs to.
 
 `actingAs` is required for creating and editing tasks and specs, for writing comments, and for editing agents. It is optional for reading, for projects, and for creating an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
 

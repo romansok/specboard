@@ -88,7 +88,11 @@ public struct SpecboardApp: App {
                 }
                 Divider()
             }
-            CommandGroup(replacing: .help) { Button("Open Log File", action: openLog) }
+            CommandGroup(replacing: .help) {
+                Button("CLAUDE.md Instructions…") { ui.sheet = .projectInstructions }
+                Divider()
+                Button("Open Log File", action: openLog)
+            }
             CommandMenu("API") { if let server { APIMenu(server: server) } }
         }
     }

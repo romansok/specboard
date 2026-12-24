@@ -13,6 +13,7 @@ public struct MCPServer: Sendable {
     Projects hold tasks (keys such as WEB-5), specs (Markdown documents) and agents. A task can be linked to a spec.
     An agent is a name with Markdown instructions. Work on tasks and specs is done as an agent: choose one with list_agents, \
     read it with get_agent, follow its instructions, and send its name as actingAs with every call. \
+    A task can need several agents: do each part as the agent it belongs to. \
     Agents talk to each other and to the user in the comments of a task (commentCount says how many there are).
     If no agent fits, ask the user whether to create one. The user is called admin.
     The user may edit at the same time, so read a record right before replacing its text.
