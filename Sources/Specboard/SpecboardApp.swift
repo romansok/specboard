@@ -1,0 +1,111 @@
+import AppKit
+import Core
+import SwiftUI
+import UniformTypeIdentifiers
+
+// In the macOS 27 SDK `@State` is a macro whose plugin ships only with full Xcode.
+// The alias names the property wrapper itself, so Command Line Tools are enough to build.
+typealias ViewState = SwiftUI.State
+
+@MainActor
+final class UI: ObservableObject {
+    enum Tab: Hashable { case board, specs }
+    enum Sheet: Identifiable {
+        case newProject, renameProject(Project), newItem(Status, specID: String?)
+        var id: String {
+            switch self {
+            case .newProject: "new-project"
+            case .renameProject(let p): p.id
+            case .newItem: "new-item"
+            }
+        }
+    }
+    @Published var projectID: String? = UserDefaults.standard.string(forKey: "project") {
+        didSet {
+            guard projectID != oldValue else { return }
+            UserDefaults.standard.set(projectID, forKey: "project")
+            itemID = nil; specID = nil; search = ""
+        }
+    }
+    @Published var tab = Tab.board
+    @Published var itemID: String?
+    @Published var specID: String?
+    @Published var search = ""
+    @Published var sheet: Sheet?
+}
+
+@main
+struct SpecboardApp: App {
+    @StateObject private var ui = UI()
+    @AppStorage("appearance") private var appearance = Appearance.dark
+    private let store: Result<Store, Error>
+
+    init() {
+        // SPECBOARD_DATA_DIR lets tests run without touching real data.
+        let directory = ProcessInfo.processInfo.environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
+        store = MainActor.assumeIsolated { Result { try Store(directory: directory) } }
+    }
+
+    var body: some Scene {
+        Window("Specboard", id: "main") {
+            Group {
+                switch store {
+                case .success(let store):
+                    RootView().environmentObject(store).environmentObject(ui)
+                case .failure(let error):
+                    ContentUnavailableView("Can't open your data", systemImage: "externaldrive.badge.xmark",
+                                           description: Text(error.localizedDescription))
+                }
+            }
+            .frame(minWidth: 900, minHeight: 560)
+            .tint(Theme.blue)
+            .onAppear { appearance.apply() }
+            .onChange(of: appearance) { appearance.apply() }
+        }
+        .defaultSize(width: 1280, height: 800)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Task") { ui.sheet = .newItem(.todo, specID: nil) }
+                    .keyboardShortcut("n").disabled(ui.projectID == nil)
+                Button("New Spec") { newSpec() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
+                Button("New Project") { ui.sheet = .newProject }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+            }
+            CommandGroup(after: .newItem) {
+                Divider()
+                Button("Back Up Data…") { backup() }
+                Button("Show Data File in Finder") {
+                    if let store = try? store.get() { NSWorkspace.shared.activateFileViewerSelecting([store.fileURL]) }
+                }
+            }
+            CommandGroup(before: .toolbar) {
+                Button("Board") { ui.tab = .board }.keyboardShortcut("1")
+                Button("Specs") { ui.tab = .specs }.keyboardShortcut("2")
+                Divider()
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                }
+                Divider()
+            }
+        }
+    }
+
+    private func newSpec() {
+        guard let id = ui.projectID, let spec = try? store.get().addSpec(projectID: id) else { return }
+        ui.tab = .specs
+        ui.search = ""
+        ui.specID = spec.id
+    }
+
+    private func backup() {
+        guard let store = try? store.get() else { return }
+        let panel = NSSavePanel()
+        let day = Date().formatted(.iso8601.year().month().day())
+        if let type = UTType(filenameExtension: "sqlite") { panel.allowedContentTypes = [type] }
+        panel.nameFieldStringValue = "Specboard \(day).sqlite"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try store.backup(to: url) } catch { store.errorMessage = "The backup failed: \(error.localizedDescription)" }
+    }
+}

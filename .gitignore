@@ -1,0 +1,7 @@
+.build/
+*.app/
+*.zip
+*.mp4
+*.mov
+*.sqlite
+.DS_Store

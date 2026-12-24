@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run checks
+        run: swift run CoreCheck
+      - name: Build app
+        run: ./build.sh
+      - name: Verify and package
+        run: |
+          codesign --verify --strict Specboard.app
+          # ditto keeps the executable bit and the signature, which a plain artifact upload would lose.
+          ditto -c -k --keepParent Specboard.app Specboard.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Specboard-macOS
+          path: Specboard.zip
+          if-no-files-found: error
