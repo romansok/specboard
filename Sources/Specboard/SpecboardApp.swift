@@ -11,12 +11,13 @@ typealias ViewState = SwiftUI.State
 final class UI: ObservableObject {
     enum Tab: Hashable { case board, specs }
     enum Sheet: Identifiable {
-        case newProject, renameProject(Project), newItem(Status, specID: String?)
+        case newProject, renameProject(Project), newItem(Status, specID: String?), importSpecs([URL], projectID: String)
         var id: String {
             switch self {
             case .newProject: "new-project"
             case .renameProject(let p): p.id
             case .newItem: "new-item"
+            case .importSpecs: "import"
             }
         }
     }
@@ -32,6 +33,19 @@ final class UI: ObservableObject {
     @Published var specID: String?
     @Published var search = ""
     @Published var sheet: Sheet?
+
+    /// Asks for files or folders, then opens the import window for review.
+    func chooseSpecs(for projectID: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
+        panel.message = "Choose Markdown files, or a folder to import every .md file inside it."
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        sheet = .importSpecs(panel.urls, projectID: projectID)
+    }
 }
 
 @main
@@ -74,6 +88,9 @@ struct SpecboardApp: App {
                     .keyboardShortcut("n", modifiers: [.command, .option])
             }
             CommandGroup(after: .newItem) {
+                Divider()
+                Button("Import Specs…") { if let id = ui.projectID { ui.chooseSpecs(for: id) } }
+                    .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
                 Divider()
                 Button("Back Up Data…") { backup() }
                 Button("Show Data File in Finder") {

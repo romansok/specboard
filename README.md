@@ -5,6 +5,7 @@
 - בנייה: `./build.sh` יוצר את `Specboard.app` (מספיקים Command Line Tools של Apple)
 - בדיקות: `swift run CoreCheck`
 - הנתונים: `~/Library/Application Support/Specboard/specboard.sqlite`
+- ייבוא מפרטים: File ← Import Specs… טוען קובצי `.md` או תיקייה שלמה (כולל תיקיות משנה) לפרויקט שבוחרים. שם הקובץ הופך לשם המפרט
 - הרצה עם נתונים נפרדים: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 
 ## בנייה ב-GitHub

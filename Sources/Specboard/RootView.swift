@@ -15,6 +15,7 @@ struct RootView: View {
                             .badge(store.items.filter { $0.projectID == project.id && $0.status != .done }.count)
                             .tag(project.id)
                             .contextMenu {
+                                Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
                                 Button("Rename…") { ui.sheet = .renameProject(project) }
                                 Button("Delete…", role: .destructive) { deleting = project }
                             }
@@ -62,6 +63,7 @@ struct RootView: View {
                 case .newProject: ProjectForm(existing: nil)
                 case .renameProject(let project): ProjectForm(existing: project)
                 case .newItem(let status, let specID): NewItemForm(status: status, specID: specID)
+                case .importSpecs(let urls, let projectID): ImportForm(urls: urls, projectID: projectID)
                 }
             }
         }
@@ -94,6 +96,10 @@ struct RootView: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .boxedEditor()
             .frame(width: 220)
+            if ui.tab == .specs {
+                Button { ui.chooseSpecs(for: project.id) } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                    .help("Import Markdown files or a folder")
+            }
             Button {
                 if ui.tab == .board { ui.sheet = .newItem(.todo, specID: nil) }
                 else if let spec = store.addSpec(projectID: project.id) { ui.search = ""; ui.specID = spec.id }
@@ -203,7 +209,7 @@ private struct NewItemForm: View {
     }
 }
 
-private struct FormButtons: View {
+struct FormButtons: View {
     @Environment(\.dismiss) private var dismiss
     let action: String
     let disabled: Bool

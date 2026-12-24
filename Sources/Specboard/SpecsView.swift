@@ -48,6 +48,7 @@ struct SpecsView: View {
                 Text("A new spec starts from a template: goal, requirements, plan and success criteria.")
             } actions: {
                 Button("New Spec") { ui.specID = store.addSpec(projectID: project.id)?.id }.buttonStyle(.borderedProminent).tint(Theme.action)
+                Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
             }
         }
     }

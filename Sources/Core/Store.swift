@@ -198,13 +198,30 @@ public final class Store: ObservableObject {
         let now = Date()
         let spec = Spec(id: UUID().uuidString, projectID: projectID, title: title, body: body, status: .draft,
                         created: now, updated: now)
-        guard attempt({
-            try db.run("INSERT INTO specs (id,project_id,title,body,status,created,updated) VALUES (?,?,?,?,?,?,?)",
-                       [.text(spec.id), .text(projectID), .text(title), .text(body), .text(spec.status.rawValue),
-                        .real(now.timeIntervalSince1970), .real(now.timeIntervalSince1970)])
-        }) else { return nil }
+        guard attempt({ try insert(spec) }) else { return nil }
         specs.insert(spec, at: 0)
         return spec
+    }
+
+    /// Adds all the files or, if anything fails, none of them. Returns the new specs in the given order.
+    public func importSpecs(_ files: [SpecImport.File], into projectID: String) -> [Spec] {
+        let now = Date()
+        // Specs are listed newest first, so later files get slightly earlier times to keep the order.
+        let new = files.enumerated().compactMap { n, file in
+            file.body.map {
+                Spec(id: UUID().uuidString, projectID: projectID, title: file.title, body: $0, status: .draft,
+                     created: now.addingTimeInterval(-Double(n) / 1000), updated: now)
+            }
+        }
+        guard attempt({ try db.transaction { try new.forEach(insert) } }) else { return [] }
+        specs.insert(contentsOf: new, at: 0)
+        return new
+    }
+
+    private func insert(_ spec: Spec) throws {
+        try db.run("INSERT INTO specs (id,project_id,title,body,status,created,updated) VALUES (?,?,?,?,?,?,?)",
+                   [.text(spec.id), .text(spec.projectID), .text(spec.title), .text(spec.body), .text(spec.status.rawValue),
+                    .real(spec.created.timeIntervalSince1970), .real(spec.updated.timeIntervalSince1970)])
     }
 
     public func update(_ changed: Spec) {
