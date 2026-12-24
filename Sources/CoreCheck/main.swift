@@ -127,16 +127,48 @@ try MainActor.assumeIsolated {
     check(store.items(linkedTo: spec.id).map(\.id) == [task.id] && spec.markdown == "# Login\n\nכניסה\n", "linked tasks and Markdown export")
 }
 
+// The log: size limit, one line per entry, and nothing the user wrote.
+try MainActor.assumeIsolated {
+    let folder = dir.appendingPathComponent("log"), limit = 20_000
+    let log = Log(directory: folder, maxFileSize: limit)
+    let current = log.file!, previous = current.deletingLastPathComponent().appendingPathComponent("specboard.previous.log")
+    func text(_ url: URL) -> String { log.flush(); return (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+
+    let store = try Store(directory: folder, log: log)
+    let p = try store.addProject(name: "secret-name", key: "LOG")
+    var task = try store.addItem(projectID: p.id, title: "secret-title")
+    for n in 1...50 { task.body = "secret-body \(n)"; try store.update(task) }
+    try store.move(task.id, to: .done)
+    _ = refusal { try store.atomically { try store.deleteItem("x") } }
+    log.error("The export failed", CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: "/secret-title.md"]))
+    log.info("two\nlines")
+    let lines = text(current).split(separator: "\n")
+    check(["Project LOG created", "Task LOG-1 created", "Task LOG-1 moved to done", "two lines"].allSatisfy { part in lines.contains { $0.hasSuffix(" INFO  \(part)") } }
+        && lines.contains { $0.contains(" ERROR ") && $0.contains("undone") } && !text(current).contains("secret"), "the log has actions and errors, without the user's text")
+    check(lines.filter { $0.contains("LOG-1 edited: description") }.count == 1, "typing is logged once, not on every key")
+
+    try FileManager.default.removeItem(at: current)
+    var largest = 0
+    for n in 1...1000 {
+        log.info("entry \(n) \(String(repeating: "x", count: 80))")
+        if n % 20 == 0 { largest = max(largest, text(current).utf8.count, text(previous).utf8.count) }
+    }
+    let kept = (text(previous) + text(current)).split(separator: "\n").compactMap { $0.split(separator: " ").dropFirst(3).first.flatMap { Int($0) } }
+    check(largest > limit / 2 && largest <= limit && kept.last == 1000 && kept == Array((kept.first ?? 0)...1000) && kept.count > 100, "a full log replaces the oldest entries and keeps the newest")
+    let mode = try FileManager.default.attributesOfItem(atPath: current.path)[.posixPermissions] as? Int
+    check(mode == 0o600, "only this user can read the log")
+}
+
 // The API: rules through the router, then real connections.
 try MainActor.assumeIsolated {
     let folder = dir.appendingPathComponent("api")
     let store = try Store(directory: folder)
-    let router = Router(store: store, accessKey: "k")
-    func call(_ method: String, _ path: String, _ body: Any? = nil, key: String = "k") -> (status: Int, json: Any?) {
+    let router = Router(store: store)
+    func call(_ method: String, _ path: String, _ body: Any? = nil, headers: [String: String] = ["host": "127.0.0.1:4747"]) -> (status: Int, json: Any?) {
         let parts = URLComponents(string: "/v1/" + path)!
         let query = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         let request = Request(method: method, path: parts.path.split(separator: "/").map(String.init), query: query,
-            headers: ["authorization": "Bearer \(key)"], body: body.map { try! JSONSerialization.data(withJSONObject: $0) } ?? Data())
+            headers: headers, body: body.map { try! JSONSerialization.data(withJSONObject: $0) } ?? Data())
         let response = MainActor.assumeIsolated { router.respond(to: request) }
         return (response.status, response.json)
     }
@@ -144,7 +176,13 @@ try MainActor.assumeIsolated {
     func list(_ result: (status: Int, json: Any?)) -> [[String: Any]] { result.json as? [[String: Any]] ?? [] }
     func titles(_ path: String) -> [String] { list(call("GET", path)).map { $0["title"] as! String } }
 
-    check(["", "K", "kk"].allSatisfy { call("GET", "projects", key: $0).status == 401 }, "API refuses a wrong key")
+    let local = "127.0.0.1:4747"
+    let fromPages: [[String: String]] = [
+        ["host": local, "origin": "https://example.com"], ["host": local, "origin": "null"], ["host": local, "sec-fetch-site": "cross-site"],
+        ["host": local, "sec-fetch-site": "same-site"], ["host": "example.com:4747"], ["host": "127.0.0.1.example.com"], ["host": ""], [:],
+    ]
+    check(fromPages.allSatisfy { call("POST", "projects", ["name": "x"], headers: $0).status == 403 } && store.projects.isEmpty, "API refuses web pages")
+    check(["localhost:4747", "LOCALHOST", local].allSatisfy { call("GET", "projects", headers: ["host": $0, "sec-fetch-site": "none"]).status == 200 }, "API accepts local programs")
     let web = call("POST", "projects", ["name": "Web"])
     check(web.status == 201 && object(web)["key"] as? String == "WEB" && call("POST", "projects", ["name": "x", "key": "WEB"]).status == 409, "API creates projects")
     check(object(call("PATCH", "projects/web", ["name": "אתר"]))["name"] as? String == "אתר" && store.projects[0].name == "אתר", "API renames by key")
@@ -183,7 +221,7 @@ try MainActor.assumeIsolated {
     let first = call("PATCH", "specs/\(specID)", ["body": "1", "ifUpdatedAt": stamp]), late = call("PATCH", "specs/\(specID)", ["body": "2", "ifUpdatedAt": stamp])
     check(first.status == 200 && late.status == 409 && store.spec(specID)?.body == "1", "an edit based on an old version is refused")
     let again = try Store(directory: folder)
-    check(object((200, Router(store: again, accessKey: "k").respond(to: Request(method: "GET", path: ["v1", "specs", specID], query: [:], headers: ["authorization": "Bearer k"], body: Data())).json))["updatedAt"] as? String
+    check(object((200, Router(store: again).respond(to: Request(method: "GET", path: ["v1", "specs", specID], query: [:], headers: ["host": local], body: Data())).json))["updatedAt"] as? String
         == object(first)["updatedAt"] as? String, "times read the same after a restart")
     let kept = store.items
     check(refusal { try store.atomically { try store.deleteItem(kept[0].id); try store.addSpec(projectID: "x") } } == .notFound("project")
@@ -196,10 +234,10 @@ try MainActor.assumeIsolated {
         while Date() < limit { if case .running(let url) = server.state { return url }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         return nil
     }
-    func fetch(_ url: URL, _ method: String = "GET", _ body: Data? = nil, key: String) -> (Int, Data)? {
+    func fetch(_ url: URL, _ method: String = "GET", _ body: Data? = nil, origin: String? = nil) -> (Int, Data)? {
         var request = URLRequest(url: url, timeoutInterval: 10)
         (request.httpMethod, request.httpBody) = (method, body)
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.setValue(origin, forHTTPHeaderField: "Origin")
         final class Box: @unchecked Sendable { var value: (Int, Data)?; var done = false }
         let box = Box()
         URLSession.shared.dataTask(with: request) { data, response, _ in
@@ -213,16 +251,16 @@ try MainActor.assumeIsolated {
     rival.start(port: UInt16(url.port!))
     let other = address(rival)
     check(other != nil && other?.port != url.port, "a taken port is replaced by a free one")
-    let mode = try FileManager.default.attributesOfItem(atPath: server.connectionFile.path)[.posixPermissions] as? Int
-    check(mode == 0o600 && Server(store: store).accessKey == server.accessKey && rival.accessKey != server.accessKey, "the key is private and stays the same")
-    check(fetch(url.appendingPathComponent("projects"), key: "no")?.0 == 401 && fetch(url.appendingPathComponent("projects"), key: rival.accessKey)?.0 == 401, "server checks the key")
+    let connection = try JSONSerialization.jsonObject(with: Data(contentsOf: server.connectionFile)) as? [String: String]
+    check(connection == ["url": url.absoluteString], "the connection file has the address")
+    check(fetch(url.appendingPathComponent("projects"))?.0 == 200 && fetch(url.appendingPathComponent("projects"), origin: "https://example.com")?.0 == 403, "server refuses web pages")
     let long = String(repeating: "שלום 🚀\n", count: 200_000)
     let sent = try JSONSerialization.data(withJSONObject: ["body": long])
-    let saved = fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", sent, key: server.accessKey)
+    let saved = fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", sent)
     check(saved?.0 == 200 && store.spec(specID)?.body == long, "a \(sent.count / 1_000_000) MB spec arrives whole")
-    check(fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", Data(count: 10_500_000), key: server.accessKey).map { $0.0 == 413 } ?? true
+    check(fetch(url.appendingPathComponent("specs/\(specID)"), "PATCH", Data(count: 10_500_000)).map { $0.0 == 413 } ?? true
         && store.spec(specID)?.body == long, "an oversized body is refused")
-    check((1...100).allSatisfy { fetch(url.appendingPathComponent("projects/WEB/tasks"), "POST", Data("{\"title\":\"t\($0)\"}".utf8), key: server.accessKey)?.0 == 201 }
+    check((1...100).allSatisfy { fetch(url.appendingPathComponent("projects/WEB/tasks"), "POST", Data("{\"title\":\"t\($0)\"}".utf8))?.0 == 201 }
         && Set(store.items.map(\.number)).count == store.items.count, "100 requests in a row")
 }
 

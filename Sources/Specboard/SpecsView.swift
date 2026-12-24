@@ -155,6 +155,9 @@ private struct SpecEditor: View {
         if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
         panel.nameFieldStringValue = spec.title.replacingOccurrences(of: "/", with: "-") + ".md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        ui.attempt(failure: "The export failed") { try spec.markdown.write(to: url, atomically: true, encoding: .utf8) }
+        ui.attempt(failure: "The export failed") {
+            try spec.markdown.write(to: url, atomically: true, encoding: .utf8)
+            ui.log.info("Spec \(spec.id) exported")
+        }
     }
 }

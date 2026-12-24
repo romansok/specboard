@@ -8,22 +8,19 @@ public final class Server: ObservableObject {
     public enum State: Equatable { case starting, running(URL), failed(String) }
 
     @Published public private(set) var state = State.starting
-    public let accessKey: String
-    /// Tells local programs where the API is and which key to use. Only this user can read it.
+    /// Tells local programs where the API is, since the port can change.
     public let connectionFile: URL
     public nonisolated static let usualPort: UInt16 = 4747
 
     private let router: Router
+    private nonisolated let log: Log
     private var listener: NWListener?
     private nonisolated let queue = DispatchQueue(label: "specboard.api")
 
-    public init(store: Store) {
+    public init(store: Store, log: Log = .disabled) {
+        self.log = log
         connectionFile = store.fileURL.deletingLastPathComponent().appendingPathComponent("api.json")
-        let saved = (try? Data(contentsOf: connectionFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: String]
-        // The key stays the same between launches, so programs that saved it keep working.
-        accessKey = saved?["key"].flatMap { $0.count >= 32 ? $0 : nil }
-            ?? (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
-        router = Router(store: store, accessKey: accessKey)
+        router = Router(store: store)
     }
 
     public func start(port: UInt16 = usualPort) {
@@ -40,8 +37,14 @@ public final class Server: ObservableObject {
             listener.start(queue: queue)
             self.listener = listener
         } catch {
-            state = .failed(error.localizedDescription)
+            fail(error)
         }
+    }
+
+    private func fail(_ error: Error) {
+        listener?.cancel()
+        state = .failed(error.localizedDescription)
+        log.error("The API is not running", error)
     }
 
     private func listenerChanged(to new: NWListener.State, usedPort: UInt16) {
@@ -51,24 +54,23 @@ public final class Server: ObservableObject {
             do {
                 try writeConnectionFile(url)
                 state = .running(url)
+                log.info("API running at \(url.absoluteString)")
             } catch {
-                listener?.cancel()
-                state = .failed(error.localizedDescription)
+                fail(error)
             }
         case .failed(let error):
-            listener?.cancel()
+            guard usedPort != 0 else { return fail(error) }
             // Another program has the usual port: take any free one. The connection file says which.
-            if usedPort != 0 { start(port: 0) } else { state = .failed(error.localizedDescription) }
+            log.info("Port \(usedPort) is not available, trying another")
+            listener?.cancel()
+            start(port: 0)
         default: break
         }
     }
 
     private func writeConnectionFile(_ url: URL) throws {
-        let data = try JSONSerialization.data(withJSONObject: ["url": url.absoluteString, "key": accessKey],
-                                              options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        guard FileManager.default.createFile(atPath: connectionFile.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
+        let data = try JSONSerialization.data(withJSONObject: ["url": url.absoluteString], options: [.prettyPrinted, .withoutEscapingSlashes])
+        try data.write(to: connectionFile, options: .atomic)
     }
 
     // MARK: Connections
@@ -86,10 +88,13 @@ public final class Server: ObservableObject {
             switch RequestParser.parse(data) {
             case .complete(let request):
                 Task { @MainActor in
-                    let bytes = self.router.respond(to: request).encoded()
-                    self.send(bytes, on: connection)
+                    let response = self.router.respond(to: request)
+                    // Without the query, which can hold text the person searched for.
+                    self.log.info("API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)")
+                    self.send(response.encoded(), on: connection)
                 }
             case .refused(let response):
+                log.info("API request refused: \(response.summary)")
                 send(response.encoded(), on: connection)
             case .incomplete(let expectsContinue):
                 guard !ended, error == nil else { return connection.cancel() }

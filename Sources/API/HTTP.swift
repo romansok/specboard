@@ -10,6 +10,15 @@ public struct Request {
     public init(method: String, path: [String], query: [String: String], headers: [String: String], body: Data) {
         (self.method, self.path, self.query, self.headers, self.body) = (method, path, query, headers, body)
     }
+
+    /// False for requests made by a web page open in a browser. Those can reach this Mac's own address too.
+    var isFromLocalProgram: Bool {
+        // Browsers name the page's site in these headers, and pages can't remove them. "none" is an address the person typed.
+        guard headers["origin"] == nil, headers["sec-fetch-site"] ?? "none" == "none" else { return false }
+        // A site can point its own domain at 127.0.0.1, but the Host header still names that domain.
+        let host = headers["host"]?.split(separator: ":").first?.lowercased()
+        return host == "127.0.0.1" || host == "localhost"
+    }
 }
 
 public struct Response {
@@ -21,7 +30,13 @@ public struct Response {
         Response(status: status, json: ["error": ["code": code, "message": message]])
     }
 
-    private static let reasons = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized",
+    /// For the log: the status, and why the request was refused.
+    var summary: String {
+        guard let error = (json as? [String: Any])?["error"] as? [String: String], let message = error["message"] else { return "\(status)" }
+        return "\(status) \(message)"
+    }
+
+    private static let reasons = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 403: "Forbidden",
                                   404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 411: "Length Required",
                                   413: "Content Too Large", 431: "Request Header Fields Too Large", 500: "Internal Server Error"]
 

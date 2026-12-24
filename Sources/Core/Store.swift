@@ -25,9 +25,12 @@ public final class Store: ObservableObject {
 
     public let fileURL: URL
     private let db: Database
+    private let log: Log
+    private var lastLoggedEdit: (entry: String, time: Date)?
     private static let schemaVersion = 1
 
-    public init(directory: URL) throws {
+    public init(directory: URL, log: Log = .disabled) throws {
+        self.log = log
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         fileURL = directory.appendingPathComponent("specboard.sqlite")
         db = try Database(path: fileURL.path)
@@ -38,6 +41,7 @@ public final class Store: ObservableObject {
         }
         if version == 0 { try createSchema() }
         try reload()
+        log.info("Data opened: \(projects.count) projects, \(items.count) tasks, \(specs.count) specs")
     }
 
     private func createSchema() throws {
@@ -100,6 +104,7 @@ public final class Store: ObservableObject {
     /// Makes several changes as one: if any of them throws, none is kept.
     public func atomically(_ work: () throws -> Void) throws {
         do { try db.transaction(work) } catch {
+            log.error("Grouped changes were undone", error)
             try reload()
             throw error
         }
@@ -110,6 +115,14 @@ public final class Store: ObservableObject {
     private func now(after previous: Date? = nil) -> Date {
         func ms(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() }
         return Date(timeIntervalSince1970: max(ms(Date()), previous.map { ms($0) + 1 } ?? 0) / 1000)
+    }
+
+    /// Text is saved on every keystroke, so repeated edits of the same fields are logged once a minute.
+    private func logEdit(_ record: String, _ changes: [(String, Bool)]) {
+        let entry = "\(record) edited: \(changes.filter(\.1).map(\.0).joined(separator: ", "))"
+        if let last = lastLoggedEdit, last.entry == entry, abs(last.time.timeIntervalSinceNow) < 60 { return }
+        lastLoggedEdit = (entry, Date())
+        log.info(entry)
     }
 
     // MARK: Projects
@@ -138,6 +151,7 @@ public final class Store: ObservableObject {
         try db.run("INSERT INTO projects VALUES (?,?,?,?,?)",
                    [.text(project.id), .text(name), .text(key), .int(1), .real(Date().timeIntervalSince1970)])
         projects.append(project)
+        log.info("Project \(key) created")
         return project
     }
 
@@ -146,12 +160,14 @@ public final class Store: ObservableObject {
         let name = try required(name, "A project needs a name.")
         try db.run("UPDATE projects SET name=? WHERE id=?", [.text(name), .text(id)])
         projects[i].name = name
+        log.info("Project \(projects[i].key) renamed")
     }
 
     public func deleteProject(_ id: String) throws {
-        _ = try index(of: id, in: projects, "project")
+        let key = projects[try index(of: id, in: projects, "project")].key
         try db.run("DELETE FROM projects WHERE id=?", [.text(id)])
         try reload()
+        log.info("Project \(key) deleted with its tasks and specs")
     }
 
     // MARK: Items
@@ -201,6 +217,7 @@ public final class Store: ObservableObject {
         }
         projects[p].nextNumber += 1
         items.append(item)
+        log.info("Task \(key(for: item)) created")
         return item
     }
 
@@ -217,7 +234,11 @@ public final class Store: ObservableObject {
                    [.text(item.title), .text(item.body), .int(item.priority.rawValue), .text(item.kind.rawValue),
                     .text(item.labels), item.specID.map { .text($0) } ?? .null,
                     .real(item.updated.timeIntervalSince1970), .text(item.id)])
+        let old = items[i]
         items[i] = item
+        logEdit("Task \(key(for: item))", [("title", old.title != item.title), ("description", old.body != item.body),
+                                          ("priority", old.priority != item.priority), ("type", old.kind != item.kind),
+                                          ("labels", old.labels != item.labels), ("spec", old.specID != item.specID)])
     }
 
     /// Puts the item in a column, before another item or at the end.
@@ -241,12 +262,14 @@ public final class Store: ObservableObject {
             if copy[i].id == id { copy[i].status = status; copy[i].updated = now }
         }
         items = copy
+        log.info("Task \(key(for: moving)) \(moving.status == status ? "reordered in" : "moved to") \(status.rawValue)")
     }
 
     public func deleteItem(_ id: String) throws {
         let i = try index(of: id, in: items, "task")
         try db.run("DELETE FROM items WHERE id=?", [.text(id)])
-        items.remove(at: i)
+        let item = items.remove(at: i)
+        log.info("Task \(key(for: item)) deleted")
     }
 
     // MARK: Specs
@@ -271,6 +294,7 @@ public final class Store: ObservableObject {
                         created: now, updated: now)
         try insert(spec)
         specs.insert(spec, at: 0)
+        log.info("Spec \(spec.id) created")
         return spec
     }
 
@@ -287,6 +311,7 @@ public final class Store: ObservableObject {
         }
         try db.transaction { try new.forEach(insert) }
         specs.insert(contentsOf: new, at: 0)
+        log.info("\(new.count) specs imported into \(project(projectID)?.key ?? "?")")
         return new
     }
 
@@ -305,7 +330,9 @@ public final class Store: ObservableObject {
         try db.run("UPDATE specs SET title=?,body=?,status=?,updated=? WHERE id=?",
                    [.text(spec.title), .text(spec.body), .text(spec.status.rawValue),
                     .real(spec.updated.timeIntervalSince1970), .text(spec.id)])
+        let old = specs[i]
         specs[i] = spec
+        logEdit("Spec \(spec.id)", [("title", old.title != spec.title), ("text", old.body != spec.body), ("status", old.status != spec.status)])
     }
 
     /// Linked tasks are kept and only lose the link.
@@ -313,6 +340,7 @@ public final class Store: ObservableObject {
         _ = try index(of: id, in: specs, "spec")
         try db.run("DELETE FROM specs WHERE id=?", [.text(id)])
         try reload()
+        log.info("Spec \(id) deleted")
     }
 
     // MARK: Backup
@@ -322,5 +350,6 @@ public final class Store: ObservableObject {
         defer { try? FileManager.default.removeItem(at: temp) }
         try db.run("VACUUM INTO ?", [.text(temp.path)])
         try Data(contentsOf: temp).write(to: url, options: .atomic)
+        log.info("Data backed up")
     }
 }

@@ -1,23 +1,24 @@
 # Specboard
 
-אפליקציית מק לניהול משימות וכתיבת מפרטים, עם ממשק באנגלית ותמיכה מלאה בכתיבה בעברית. Swift, SwiftUI ו-SQLite, בלי תלויות חיצוניות.
+A Mac app for managing tasks and writing specs, with full support for right-to-left writing in Hebrew. Built with Swift, SwiftUI and SQLite, with no outside dependencies.
 
-- בנייה: `./build.sh` יוצר את `Specboard.app` (מספיקים Command Line Tools של Apple)
-- בדיקות: `swift run CoreCheck`
-- הנתונים: `~/Library/Application Support/Specboard/specboard.sqlite`
-- ייבוא מפרטים: File ← Import Specs… טוען קובצי `.md` או תיקייה שלמה (כולל תיקיות משנה) לפרויקט שבוחרים. שם הקובץ הופך לשם המפרט
-- API מקומי: פעיל כל עוד האפליקציה פתוחה. התיעוד ב-[docs/API.md](docs/API.md)
-- הרצה עם נתונים נפרדים: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
+- Build: `./build.sh` creates `Specboard.app` (Apple's Command Line Tools are enough)
+- Checks: `swift run CoreCheck`
+- Data: `~/Library/Application Support/Specboard/specboard.sqlite`
+- Log: `~/Library/Application Support/Specboard/logs/specboard.log` (Help → Open Log File) has app launches, API requests, data changes and errors, without the text of tasks or specs. At 100 MB the file becomes `specboard.previous.log`, replacing the one before it, so the log never takes more than 200 MB
+- Importing specs: File → Import Specs… loads `.md` files, or a whole folder with its subfolders, into the project you choose. The file name becomes the spec name
+- Local API: available while the app is open. See [docs/API.md](docs/API.md)
+- Running with separate data: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 
-## מבנה הקוד
+## Code structure
 
-- `Sources/Core`: הנתונים והכללים, בלי ממשק. כל שינוי עובר דרך `Store`, שבודק תקינות, שומר ל-SQLite וזורק `StoreError` או `DatabaseError` אם השינוי נדחה
-- `Sources/API`: שרת ה-API המקומי. עובד מול אותו `Store` של הממשק, ולכן שינויים מופיעים מיד
-- `Sources/Specboard`: הממשק. פעולות של המשתמש עוברות דרך `ui.attempt`, שמציג את השגיאה
-- `Sources/CoreCheck`: הבדיקות
+- `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store`, which validates it, saves it to SQLite, and throws `StoreError` or `DatabaseError` if the change is refused
+- `Sources/API`: the local API server. It uses the same `Store` as the interface, so changes appear right away
+- `Sources/Specboard`: the interface. User actions go through `ui.attempt`, which shows any error
+- `Sources/CoreCheck`: the checks
 
-## בנייה ב-GitHub
+## Building on GitHub
 
-כל push ל-`main` וכל pull request מריצים את הבדיקות ובונים את האפליקציה. הקובץ המוכן, `Specboard.zip`, נמצא בעמוד ההרצה בלשונית Actions, תחת Artifacts. הבנייה מיועדת למק עם מעבד Apple.
+Every push to `main` and every pull request runs the checks and builds the app. The result, `Specboard.zip`, is on the run's page in the Actions tab, under Artifacts. The build is for Macs with Apple silicon.
 
-האפליקציה לא מאושרת על ידי Apple (notarization), ולכן אחרי הורדה macOS יחסום את הפתיחה הראשונה. אפשר לאשר אותה ב-System Settings ← Privacy & Security ← Open Anyway.
+The app is not notarized by Apple, so macOS blocks the first launch after downloading it. You can allow it in System Settings → Privacy & Security → Open Anyway.

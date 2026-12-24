@@ -5,17 +5,12 @@ import Foundation
 @MainActor
 public struct Router {
     let store: Store
-    let accessKey: String
 
-    public init(store: Store, accessKey: String) {
-        (self.store, self.accessKey) = (store, accessKey)
-    }
+    public init(store: Store) { self.store = store }
 
     public func respond(to request: Request) -> Response {
-        guard isAuthorized(request) else {
-            var response = Response.error(401, "unauthorized", "Send the access key in the header \"Authorization: Bearer <key>\".")
-            response.headers["WWW-Authenticate"] = "Bearer"
-            return response
+        guard request.isFromLocalProgram else {
+            return .error(403, "forbidden", "Only programs on this Mac can use the API, not web pages.")
         }
         do {
             return try route(request)
@@ -28,12 +23,6 @@ public struct Router {
         } catch {
             return .error(500, "storage", "The change was not saved: \(error.localizedDescription)")
         }
-    }
-
-    private func isAuthorized(_ request: Request) -> Bool {
-        let sent = Array((request.headers["authorization"] ?? "").utf8), expected = Array("Bearer \(accessKey)".utf8)
-        // Compares every byte, so timing doesn't reveal how much of a guess was right.
-        return sent.count == expected.count && zip(sent, expected).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     private func route(_ request: Request) throws -> Response {

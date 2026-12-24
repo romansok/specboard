@@ -35,12 +35,16 @@ final class UI: ObservableObject {
     @Published var search = ""
     @Published var sheet: Sheet?
     @Published var errorMessage: String?
+    let log: Log
+
+    init(log: Log) { self.log = log }
 
     /// Makes a change the user asked for. A failure is shown instead of being swallowed.
     @discardableResult
     func attempt<T>(failure: String = "Your last change was not saved", _ work: () throws -> T) -> T? {
         do { return try work() } catch {
             errorMessage = "\(failure): \(error.localizedDescription)"
+            log.error(failure, error)
             return nil
         }
     }
@@ -61,21 +65,36 @@ final class UI: ObservableObject {
 
 @main
 struct SpecboardApp: App {
-    @StateObject private var ui = UI()
+    @StateObject private var ui: UI
     @AppStorage("appearance") private var appearance = Appearance.dark
     private let store: Result<Store, Error>
     private let server: Server?
+    private let log: Log
 
     init() {
         // SPECBOARD_DATA_DIR lets tests run without touching real data.
         let directory = ProcessInfo.processInfo.environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
             ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
-        let store = MainActor.assumeIsolated { Result { try Store(directory: directory) } }
+        let log = Log(directory: directory)
+        self.log = log
+        _ui = StateObject(wrappedValue: UI(log: log))
+        Self.logLaunchAndQuit(log)
+        let store = MainActor.assumeIsolated { Result { try Store(directory: directory, log: log) } }
+        if case .failure(let error) = store { log.error("Can't open the data", error) }
         self.store = store
         server = MainActor.assumeIsolated {
-            let server = (try? store.get()).map { Server(store: $0) }
+            let server = (try? store.get()).map { Server(store: $0, log: log) }
             server?.start()
             return server
+        }
+    }
+
+    private static func logLaunchAndQuit(_ log: Log) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        log.info("Specboard \(version) opened on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            log.info("Specboard closed")
+            log.flush()
         }
     }
 
@@ -124,7 +143,16 @@ struct SpecboardApp: App {
                 }
                 Divider()
             }
+            CommandGroup(replacing: .help) { Button("Open Log File", action: openLog) }
             CommandMenu("API") { if let server { APIMenu(server: server) } }
+        }
+    }
+
+    private func openLog() {
+        log.flush()
+        guard let file = log.file, NSWorkspace.shared.open(file) else {
+            ui.errorMessage = "The log file can't be opened."
+            return
         }
     }
 
@@ -158,7 +186,6 @@ private struct APIMenu: View {
             Text("Running at \(url.absoluteString)")
             Divider()
             Button("Copy Address") { copy(url.absoluteString) }
-            Button("Copy Access Key") { copy(server.accessKey) }
             Button("Show Connection File in Finder") { NSWorkspace.shared.activateFileViewerSelecting([server.connectionFile]) }
         }
     }
