@@ -16,7 +16,7 @@ public struct SpecboardApp: App {
     private let log: Log
 
     public init() {
-        let directory = Self.dataDirectory(environment: ProcessInfo.processInfo.environment)
+        let directory = DataFolder.location()
         let log = Log(directory: directory)
         self.log = log
         _ui = StateObject(wrappedValue: UI(log: log))
@@ -29,12 +29,6 @@ public struct SpecboardApp: App {
             server?.start()
             return server
         }
-    }
-
-    /// SPECBOARD_DATA_DIR lets tests run without touching real data.
-    static func dataDirectory(environment: [String: String]) -> URL {
-        environment["SPECBOARD_DATA_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? URL.applicationSupportDirectory.appendingPathComponent("Specboard")
     }
 
     private static func logLaunchAndQuit(_ log: Log) {
@@ -126,7 +120,8 @@ private struct APIMenu: View {
             Text("Running at \(url.absoluteString)")
             Divider()
             Button("Copy Address") { NSPasteboard.general.copy(url.absoluteString) }
-            Button("Show Connection File in Finder") { NSWorkspace.shared.activateFileViewerSelecting([server.connectionFile]) }
+            Button("Copy MCP Setup Command") { NSPasteboard.general.copy(MCPSetup.command(appBundle: Bundle.main.bundleURL)) }
+            Button("Show Connection File in Finder") { NSWorkspace.shared.activateFileViewerSelecting([server.connectionFile.location]) }
         }
     }
 }
@@ -135,5 +130,13 @@ extension NSPasteboard {
     func copy(_ text: String) {
         clearContents()
         setString(text, forType: .string)
+    }
+}
+
+enum MCPSetup {
+    /// Connects Claude Code, in every project, to the MCP server inside this copy of the app.
+    static func command(appBundle: URL) -> String {
+        let program = appBundle.appendingPathComponent("Contents/MacOS/specboard-mcp").path
+        return "claude mcp add --scope user specboard -- '\(program.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }

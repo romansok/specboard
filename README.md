@@ -8,15 +8,17 @@ A Mac app for managing tasks and writing specs, with full support for right-to-l
 - Log: `~/Library/Application Support/Specboard/logs/specboard.log` (Help → Open Log File) has app launches, API requests, data changes and errors, without the text of tasks or specs. At 100 MB the file becomes `specboard.previous.log`, replacing the one before it, so the log never takes more than 200 MB
 - Importing specs: File → Import Specs… loads `.md` files, or a whole folder with its subfolders, into the project you choose. The file name becomes the spec name
 - Local API: available while the app is open. See [docs/API.md](docs/API.md)
+- MCP server: lets assistants such as Claude read, create and edit projects, tasks and specs, but not delete them. See [docs/MCP.md](docs/MCP.md)
 - Running with separate data: `open --env SPECBOARD_DATA_DIR=/path Specboard.app`
 
 ## Code structure
 
 - `Sources/Core`: the data and its rules, with no interface. Every change goes through `Store`, which checks the rules, saves it through `Records` (the only file with SQL), and throws `StoreError` or `DatabaseError` if the change is refused
 - `Sources/API`: the local API server. It uses the same `Store` as the interface, so changes appear right away
+- `Sources/MCP`: the MCP server. It turns an assistant's requests into API requests. `Sources/SpecboardMCP` is the small program inside the app that runs it
 - `Sources/Interface`: the interface. What is on screen is kept in `UI`, and forms being filled in are in `Drafts.swift`. User actions go through `ui.attempt`, which shows any error
 - `Sources/Specboard`: only starts the app, so the checks can load everything else
-- `Sources/CoreCheck`: the checks for the core, API, log and interface, including typing in real windows that stay off screen
+- `Sources/CoreCheck`: the checks for the core, API, MCP server, log and interface, including typing in real windows that stay off screen
 
 ## Building on GitHub
 

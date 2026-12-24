@@ -54,7 +54,8 @@ func checkScreenState(in dir: URL) throws {
     check(ui.projectID == web.id, "deleting the open project opens another")
 
     check(Set([UI.Sheet.newProject, .renameProject(web), .newTask(.todo, specID: nil), .importSpecs([], projectID: web.id)].map(\.id)).count == 4, "windows are told apart")
-    check(SpecboardApp.dataDirectory(environment: ["SPECBOARD_DATA_DIR": "/x"]).path == "/x" && SpecboardApp.dataDirectory(environment: [:]).path.hasSuffix("Application Support/Specboard"), "data folder")
+    check(DataFolder.location(environment: ["SPECBOARD_DATA_DIR": "/x"]).path == "/x" && DataFolder.location(environment: [:]).path.hasSuffix("Application Support/Specboard"), "data folder")
+    check(MCPSetup.command(appBundle: URL(fileURLWithPath: "/My Apps/it's.app")) == #"claude mcp add --scope user specboard -- '/My Apps/it'\''s.app/Contents/MacOS/specboard-mcp'"#, "the MCP setup command works with any folder name")
 }
 
 /// Forms while they are filled in.

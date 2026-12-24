@@ -8,8 +8,7 @@ public final class Server: ObservableObject {
     public enum State: Equatable { case starting, running(URL), failed(String) }
 
     @Published public private(set) var state = State.starting
-    /// Tells local programs where the API is, since the port can change.
-    public let connectionFile: URL
+    public let connectionFile: ConnectionFile
     public nonisolated static let usualPort: UInt16 = 4747
 
     private let router: Router
@@ -19,7 +18,7 @@ public final class Server: ObservableObject {
 
     public init(store: Store, log: Log = .disabled) {
         self.log = log
-        connectionFile = store.fileURL.deletingLastPathComponent().appendingPathComponent("api.json")
+        connectionFile = ConnectionFile(in: store.fileURL.deletingLastPathComponent())
         router = Router(store: store)
     }
 
@@ -52,7 +51,7 @@ public final class Server: ObservableObject {
         case .ready:
             guard let port = listener?.port?.rawValue, let url = URL(string: "http://127.0.0.1:\(port)/v1") else { return }
             do {
-                try writeConnectionFile(url)
+                try connectionFile.write(url)
                 state = .running(url)
                 log.info("API running at \(url.absoluteString)")
             } catch {
@@ -66,11 +65,6 @@ public final class Server: ObservableObject {
             start(port: 0)
         default: break
         }
-    }
-
-    private func writeConnectionFile(_ url: URL) throws {
-        let data = try JSONSerialization.data(withJSONObject: ["url": url.absoluteString], options: [.prettyPrinted, .withoutEscapingSlashes])
-        try data.write(to: connectionFile, options: .atomic)
     }
 
     // MARK: Connections
@@ -91,7 +85,9 @@ public final class Server: ObservableObject {
                     let response = self.router.respond(to: request)
                     // Without the query, which can hold text the person searched for.
                     let entry = "API \(request.method) /\(request.path.joined(separator: "/")): \(response.summary)"
-                    if response.status >= 500 { self.log.error(entry) } else { self.log.info(entry) }
+                    // The MCP server checks the connection before every request, which would fill the log.
+                    let isConnectionCheck = request.path == ["v1"] && response.status == 200
+                    if response.status >= 500 { self.log.error(entry) } else if !isConnectionCheck { self.log.info(entry) }
                     self.send(response.encoded(), on: connection)
                 }
             case .refused(let response):

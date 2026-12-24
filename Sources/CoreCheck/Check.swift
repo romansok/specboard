@@ -3,8 +3,10 @@ import Foundation
 
 @MainActor private(set) var failures = 0
 
+/// `quietly` prints only failures, for things checked many times.
 @MainActor
-func check(_ ok: Bool, _ name: String) {
+func check(_ ok: Bool, _ name: String, quietly: Bool = false) {
+    if ok, quietly { return }
     print(ok ? "  ok   \(name)" : "  FAIL \(name)")
     if !ok { failures += 1 }
 }

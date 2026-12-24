@@ -6,6 +6,8 @@ A local API for reading and editing projects, tasks and specs. It runs inside th
 - Every change is saved and shown on screen right away, even if the record is open for editing.
 - The API and the interface follow the same rules.
 
+To connect an AI assistant, use the [MCP server](MCP.md), which works through this API.
+
 ## Connecting
 
 The address is usually `http://127.0.0.1:4747/v1`. If port 4747 is taken, the app picks another free port. Each time it opens, the app writes the current address to this file:

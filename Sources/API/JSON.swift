@@ -22,7 +22,7 @@ extension Store {
     }
 }
 
-extension Priority {
+public extension Priority {
     /// Written out, so rewording the app's own labels can't change the API.
     var apiName: String {
         switch self {

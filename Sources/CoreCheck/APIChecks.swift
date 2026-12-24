@@ -113,8 +113,8 @@ func checkConnections(in dir: URL) throws {
     rival.start(port: UInt16(url.port!))
     let other = address(rival)
     check(other != nil && other?.port != url.port, "a taken port is replaced by a free one")
-    let connection = try JSONSerialization.jsonObject(with: Data(contentsOf: server.connectionFile)) as? [String: String]
-    check(connection == ["url": url.absoluteString], "the connection file has the address")
+    let connection = try JSONSerialization.jsonObject(with: Data(contentsOf: server.connectionFile.location)) as? [String: String]
+    check(connection == ["url": url.absoluteString] && server.connectionFile.read() == url, "the connection file has the address")
     check(fetch(url.appendingPathComponent("projects"))?.0 == 200 && fetch(url.appendingPathComponent("projects"), origin: "https://example.com")?.0 == 403, "server refuses web pages")
     let long = String(repeating: "שלום 🚀\n", count: 200_000)
     let sent = try JSONSerialization.data(withJSONObject: ["body": long])
@@ -170,7 +170,7 @@ func checkServerFailures(in dir: URL) throws {
     check(try String(contentsOf: log.file!, encoding: .utf8).contains(" ERROR API POST /v1/projects/P/specs: 500"), "a failed save is logged as an error")
 
     let blocked = dir.appendingPathComponent("blocked-server"), other = Server(store: try Store(directory: blocked))
-    try FileManager.default.createDirectory(at: other.connectionFile.appendingPathComponent("x"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: other.connectionFile.location.appendingPathComponent("x"), withIntermediateDirectories: true)
     other.start(port: 0)
     check(wait(until: { if case .failed = other.state { true } else { false } }), "a server nobody could find says it isn't running")
 }

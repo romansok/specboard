@@ -16,6 +16,7 @@ try MainActor.assumeIsolated {
     checkRequestParser()
     try checkConnections(in: dir)
     try checkServerFailures(in: dir)
+    try checkMCP(in: dir)
     checkMarkdown()
     try checkScreenState(in: dir)
     try checkDrafts(in: dir)
