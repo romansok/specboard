@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
 
     init(file: URL) throws {
         db = try Database(path: file.path)
@@ -15,7 +15,8 @@ final class Records {
         guard version < Self.schemaVersion else { return }
         try db.transaction {
             if version < 1 { try createFirstTables() }
-            try createAgentTables()
+            if version < 2 { try createAgentTables() }
+            try createCommentTable()
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -87,10 +88,24 @@ final class Records {
     func deleteTask(_ id: String) throws { try db.run("DELETE FROM items WHERE id=?", [.text(id)]) }
 
     func addOwner(_ owner: Actor, to taskID: String) throws {
-        // The admin has no record, so no id.
-        let agentID: String? = if case .agent(let id) = owner { id } else { nil }
-        try db.run("INSERT INTO task_owners (task_id,agent_id) VALUES (?,?)", [.text(taskID), .optional(agentID)])
+        try db.run("INSERT INTO task_owners (task_id,agent_id) VALUES (?,?)", [.text(taskID), .optional(owner.agentID)])
     }
+
+    // MARK: Comments
+
+    func comments() throws -> [Comment] {
+        try db.run("SELECT * FROM comments ORDER BY created, rowid").map {
+            Comment(id: $0["id"]!.string, taskID: $0["task_id"]!.string, author: $0["author"]!.string,
+                    body: $0["body"]!.string, created: $0["created"]!.date)
+        }
+    }
+
+    func insert(_ comment: Comment, agentID: String?) throws {
+        try db.run("INSERT INTO comments (id,task_id,agent_id,author,body,created) VALUES (?,?,?,?,?,?)",
+                   [.text(comment.id), .text(comment.taskID), .optional(agentID), .text(comment.author), .text(comment.body), .date(comment.created)])
+    }
+
+    func deleteComment(_ id: String) throws { try db.run("DELETE FROM comments WHERE id=?", [.text(id)]) }
 
     // MARK: Specs
 
@@ -133,6 +148,7 @@ final class Records {
     func update(_ agent: Agent) throws {
         try db.run("UPDATE agents SET name=?,body=?,updated=? WHERE id=?",
                    [.text(agent.name), .text(agent.body), .date(agent.updated), .text(agent.id)])
+        try db.run("UPDATE comments SET author=? WHERE agent_id=? AND author<>?", [.text(agent.name), .text(agent.id), .text(agent.name)])
     }
 
     /// The agent also stops being an owner of tasks.
@@ -176,5 +192,13 @@ final class Records {
           agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE)
         """)
         try db.run("CREATE UNIQUE INDEX one_ownership ON task_owners (task_id, ifnull(agent_id, ''))")
+    }
+
+    /// Added in the third version. The author's name is kept as well as the link, so a conversation stays readable after an agent is deleted.
+    private func createCommentTable() throws {
+        try db.run("""
+        CREATE TABLE comments (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, author TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL)
+        """)
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A text log of what the app did, for finding out what went wrong. It names agents, but never holds the text of tasks, specs or agents.
+/// A text log of what the app did, for finding out what went wrong. It names agents, but never holds the text of tasks, comments, specs or agents.
 ///
 /// Takes at most twice `maxFileSize` on disk: a full file becomes the previous one, replacing the one before it.
 public final class Log: Sendable {

@@ -6,17 +6,25 @@ struct MarkdownView: View {
     let onToggle: (Int) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(MarkdownLayout.rows(of: source).enumerated()), id: \.offset) { _, row in
-                    BlockView(block: row.block, onToggle: onToggle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .environment(\.layoutDirection, row.rtl ? .rightToLeft : .leftToRight)
-                }
+        ScrollView { MarkdownBlocks(source: source, onToggle: onToggle).padding(16) }
+    }
+}
+
+/// The formatted text itself, as tall as it needs to be.
+struct MarkdownBlocks: View {
+    let source: String
+    /// Nil when the text can't be changed, so checkboxes only show their state.
+    let onToggle: ((Int) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(MarkdownLayout.rows(of: source).enumerated()), id: \.offset) { _, row in
+                BlockView(block: row.block, onToggle: onToggle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, row.rtl ? .rightToLeft : .leftToRight)
             }
-            .textSelection(.enabled)
-            .padding(16)
         }
+        .textSelection(.enabled)
     }
 }
 
@@ -78,7 +86,7 @@ extension String {
 
 private struct BlockView: View {
     let block: Block
-    let onToggle: (Int) -> Void
+    let onToggle: ((Int) -> Void)?
 
     var body: some View {
         switch block {
@@ -96,11 +104,11 @@ private struct BlockView: View {
             .padding(.leading, CGFloat(indent) * 20)
         case .check(let indent, let done, let text, let line):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Button { onToggle(line) } label: {
+                Button { onToggle?(line) } label: {
                     Image(systemName: done ? "checkmark.square.fill" : "square")
                         .foregroundStyle(done ? Theme.blue : .secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).allowsHitTesting(onToggle != nil)
                 .accessibilityLabel(text)
                 .accessibilityValue(done ? "Checked" : "Not checked")
                 inline(text).strikethrough(done).foregroundStyle(done ? .secondary : .primary)

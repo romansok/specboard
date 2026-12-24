@@ -62,7 +62,7 @@ func checkAgents(in dir: URL) throws {
     check(store.agents.map(\.id) == [namesake.id], "deleting a project deletes its agents")
 }
 
-/// Data from version 1.5 and earlier, which had no agents.
+/// Data from version 1.5 and earlier, which had no agents or comments, and from 1.6, which had no comments.
 @MainActor
 func checkUpgrade(in dir: URL) throws {
     let folder = dir.appendingPathComponent("upgrade")
@@ -87,6 +87,14 @@ func checkUpgrade(in dir: URL) throws {
     let store = try Store(directory: folder), agent = try store.addAgent(projectID: "p", name: "a")
     try store.acting(as: .agent(agent.id)) { try store.move("t", to: .todo) }
     check(try Store(directory: folder).task("t")?.owners == [.agent(agent.id)], "older data can get agents")
+
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in ["DROP TABLE comments", "PRAGMA user_version = 2"] { try db.run(sql) }
+    }
+    let from2 = try Store(directory: folder)
+    try from2.addComment(to: "t", body: "x")
+    check(try from2.agents == store.agents && from2.tasks == store.tasks && Store(directory: folder).comments.count == 1, "data from 1.6 opens unchanged and can get comments")
 }
 
 /// Agents through the API.

@@ -1,6 +1,6 @@
 # Specboard MCP server
 
-Lets an AI assistant, such as Claude, work with your projects, tasks, specs and agents. It is a small program inside the app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) and passes requests to the [local API](API.md).
+Lets an AI assistant, such as Claude, work with your projects, tasks, comments, specs and agents. It is a small program inside the app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) and passes requests to the [local API](API.md).
 
 - Specboard has to be open. If it is closed, the assistant is told to ask you to open it.
 - Changes appear in the app right away.
@@ -43,13 +43,19 @@ An agent is a name with Markdown instructions, kept in the project's **Agents** 
 2. It sends the agent's name as `actingAs` with every call.
 3. If no agent fits, it asks you whether to create one.
 
-`actingAs` is required for creating and editing tasks and specs, and for editing agents. It is optional for reading, for projects, and for creating an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
+`actingAs` is required for creating and editing tasks and specs, for writing comments, and for editing agents. It is optional for reading, for projects, and for creating an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
 
 Whoever changes a task's status becomes one of its **owners**: an agent, or `admin` when you do it in the app. A task can have several owners. The app's log lists everything an agent does under its name (**Help → Open Log File**):
 
 ```
 2026-12-24T20:10:41.204+0200 INFO  agent "backend-developer": Task WEB-5 moved to in_progress
 ```
+
+### Comments
+
+Agents talk to each other, and to you, in the comments of a task. Each comment shows the name of the agent that wrote it, or `admin` for you. An agent can address another with `@` and its name, such as `@backend-developer`.
+
+A comment doesn't start or notify another agent. It is read the next time an assistant works on that task.
 
 ## Tools
 
@@ -64,6 +70,8 @@ Every tool also takes `actingAs`, described above.
 | `get_task` | Reads one task | **`task`** |
 | `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specId` |
 | `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `ifUpdatedAt` |
+| `list_comments` | Reads the conversation about a task | **`task`** |
+| `add_comment` | Adds a comment to a task | **`task`**, **`body`** |
 | `list_specs` | Lists a project's specs, without their text | **`project`**, `status`, `search` |
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |

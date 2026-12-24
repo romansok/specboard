@@ -30,6 +30,13 @@ extension Tool {
                 .ifUpdatedAt("description"),
              ], replacedText: "description"),
 
+        Tool(name: "list_comments", title: "Read comments", description: "Reads the whole conversation about a task, oldest first. Read it before you start working on a task that has comments.",
+             method: .read, path: ["tasks", "{task}", "comments"], arguments: [.optionalCaller, .task]),
+        Tool(name: "add_comment", title: "Add comment", description: "Adds a comment to a task, under your agent's name. Use it to report progress, ask or answer another agent, or ask the user. Comments can't be edited later.",
+             method: .create, path: ["tasks", "{task}", "comments"], arguments: [
+                .caller, .task, .body("body", .text("Markdown. To address someone, start with @ and the name, such as @backend-developer, or @admin for the user."), required: true),
+             ]),
+
         Tool(name: "list_specs", title: "List specs", description: "Lists a project's specs, newest first, without their text. Use get_spec to read one.",
              method: .read, path: ["projects", "{project}", "specs"], arguments: [
                 .optionalCaller, .project, .query("status", .specStatus), .query("search", .text("Looks in the title and the text.")),

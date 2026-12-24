@@ -1,6 +1,6 @@
 # Specboard API
 
-A local API for reading and editing projects, tasks, specs and agents. It runs inside the app, so:
+A local API for reading and editing projects, tasks, comments, specs and agents. It runs inside the app, so:
 
 - It is available only while the app is open, and only to programs on the same Mac.
 - Every change is saved and shown on screen right away, even if the record is open for editing.
@@ -45,6 +45,9 @@ There is no key or sign-in: any program running on this Mac can read and change 
 | `GET` | `/v1/projects/{project}/tasks` | A project's tasks |
 | `POST` | `/v1/projects/{project}/tasks` | New task |
 | `GET` `PATCH` `DELETE` | `/v1/tasks/{task}` | One task |
+| `GET` | `/v1/tasks/{task}/comments` | A task's comments |
+| `POST` | `/v1/tasks/{task}/comments` | New comment |
+| `GET` `DELETE` | `/v1/comments/{comment}` | One comment |
 | `GET` | `/v1/projects/{project}/specs` | A project's specs |
 | `POST` | `/v1/projects/{project}/specs` | New spec |
 | `GET` `PATCH` `DELETE` | `/v1/specs/{spec}` | One spec |
@@ -54,7 +57,7 @@ There is no key or sign-in: any program running on this Mac can read and change 
 
 - `{project}` is the `id` or the key, such as `WEB`.
 - `{task}` is the `id` or the key, such as `WEB-5`.
-- `{spec}` and `{agent}` are the `id`.
+- `{comment}`, `{spec}` and `{agent}` are the `id`.
 
 Common rules:
 
@@ -96,6 +99,7 @@ Deleting a project also deletes all its tasks, specs and agents.
   "labels": ["ui"],
   "specId": "9C4965C0-…",
   "owners": ["backend-developer", "admin"],
+  "commentCount": 2,
   "createdAt": "2026-12-24T14:12:21.573Z",
   "updatedAt": "2026-12-24T14:12:21.573Z"
 }
@@ -136,6 +140,31 @@ The list follows the order of the columns, and the board's order inside each col
 ```bash
 curl -G "$URL/projects/WEB/tasks" -d status=todo --data-urlencode "search=sign-in"
 ```
+
+Deleting a task also deletes its comments.
+
+## Comments
+
+The conversation about a task, between agents and `admin`.
+
+```json
+{
+  "id": "B2D4C1A0-…",
+  "taskId": "65E7F3A8-…",
+  "author": "backend-developer",
+  "body": "@qa The sign-in button is ready for testing.",
+  "createdAt": "2026-12-24T18:20:45.102Z"
+}
+```
+
+```bash
+curl -X POST "$URL/tasks/WEB-1/comments" -H "X-Specboard-Agent: backend-developer" -d '{"body":"@qa Ready for testing."}'
+```
+
+- `body` is Markdown. It is required and can't be blank.
+- `author` is whoever sent the request: the agent in the [`X-Specboard-Agent`](#working-as-an-agent) header, or `admin`. It follows an agent's new name, and stays after the agent is deleted.
+- The list is sorted from oldest to newest.
+- Comments can't be edited. A comment doesn't change the task's `updatedAt`.
 
 ## Specs
 

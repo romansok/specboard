@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class UI: ObservableObject {
     enum Tab: Hashable { case board, specs, agents }
+    enum TaskSection: Hashable { case details, comments }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
         case newAgent, renameAgent(Agent)
@@ -33,6 +34,9 @@ final class UI: ObservableObject {
     @Published var specID: String?
     @Published var agentID: String?
     @Published var search = ""
+    @Published var taskSection = TaskSection.details
+    /// Comments that were started and not sent, by task, so opening another task doesn't lose them.
+    @Published var commentDrafts: [String: String] = [:]
     @Published var sheet: Sheet?
     @Published var errorMessage: String?
     let log: Log
@@ -74,6 +78,11 @@ final class UI: ObservableObject {
 
     func show(_ agent: Agent) {
         (projectID, search, agentID, tab) = (agent.projectID, "", agent.id, .agents)
+    }
+
+    func addComment(to task: BoardTask, in store: Store) {
+        guard let text = commentDrafts[task.id] else { return }
+        if attempt({ try store.addComment(to: task.id, body: text) }) != nil { commentDrafts[task.id] = nil }
     }
 
     func addSpec(to projectID: String, in store: Store) {

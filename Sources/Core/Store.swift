@@ -23,6 +23,7 @@ public final class Store: ObservableObject {
     @Published public private(set) var tasks: [BoardTask] = []
     @Published public private(set) var specs: [Spec] = []
     @Published public private(set) var agents: [Agent] = []
+    @Published public private(set) var comments: [Comment] = []
 
     public let fileURL: URL
     private let records: Records
@@ -46,6 +47,7 @@ public final class Store: ObservableObject {
         projects = try records.projects()
         specs = try records.specs()
         agents = try records.agents()
+        comments = try records.comments()
         tasks = try records.tasks()
     }
 
@@ -274,7 +276,34 @@ public final class Store: ObservableObject {
         let i = try index(of: id, in: tasks, "task")
         try records.deleteTask(id)
         let task = tasks.remove(at: i)
+        comments.removeAll { $0.taskID == id }
         logChange("Task \(key(for: task)) deleted")
+    }
+
+    // MARK: Comments
+
+    /// The conversation about a task, oldest first.
+    public func comments(on taskID: String) -> [Comment] { comments.filter { $0.taskID == taskID } }
+
+    /// Doesn't count as an edit of the task, so it can't get in the way of someone editing it.
+    @discardableResult
+    public func addComment(to taskID: String, body: String) throws -> Comment {
+        let task = tasks[try index(of: taskID, in: tasks, "task")]
+        let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { throw StoreError.invalid("A comment can't be empty.") }
+        let comment = Comment(id: UUID().uuidString, taskID: taskID, author: name(of: actor), body: body,
+                              created: now(after: comments.last?.created))    // Later than every other, so the order never changes.
+        try records.insert(comment, agentID: actor.agentID)
+        comments.append(comment)
+        logChange("Comment added to \(key(for: task))")
+        return comment
+    }
+
+    public func deleteComment(_ id: String) throws {
+        let i = try index(of: id, in: comments, "comment")
+        try records.deleteComment(id)
+        let task = task(comments.remove(at: i).taskID)
+        logChange("Comment deleted from \(task.map(key) ?? "?")")
     }
 
     // MARK: Specs
@@ -388,8 +417,11 @@ public final class Store: ObservableObject {
         var agent = changed
         if agent.name != old.name { agent.name = try validAgentName(agent.name, in: agent.projectID, except: agent.id) }
         agent.updated = now(after: agent.updated)
-        try records.update(agent)
-        if agent.name != old.name { logChange("Agent \"\(old.name)\" renamed to \"\(agent.name)\"") }
+        try records.transaction { try records.update(agent) }
+        if agent.name != old.name {
+            comments = try records.comments()    // They show the new name.
+            logChange("Agent \"\(old.name)\" renamed to \"\(agent.name)\"")
+        }
         agents[i] = agent
         if agent.body != old.body { logEdit("Agent \"\(agent.name)\"", [("text", true)]) }
     }

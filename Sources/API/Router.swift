@@ -4,7 +4,7 @@ import Foundation
 /// The addresses of the API.
 private enum Route {
     case root, projects, project(String), tasks(project: String), specs(project: String), agents(project: String)
-    case task(String), spec(String), agent(String)
+    case task(String), comments(task: String), comment(String), spec(String), agent(String)
 
     init?(_ path: [String]) {
         guard path.first == "v1" else { return nil }
@@ -14,6 +14,8 @@ private enum Route {
         case 3 where path[1] == "projects": self = .project(path[2])
         case 3 where path[1] == "tasks": self = .task(path[2])
         case 3 where path[1] == "specs": self = .spec(path[2])
+        case 3 where path[1] == "comments": self = .comment(path[2])
+        case 4 where path[1] == "tasks" && path[3] == "comments": self = .comments(task: path[2])
         case 3 where path[1] == "agents": self = .agent(path[2])
         case 4 where path[1] == "projects" && path[3] == "agents": self = .agents(project: path[2])
         case 4 where path[1] == "projects" && path[3] == "tasks": self = .tasks(project: path[2])
@@ -54,7 +56,8 @@ public struct Router {
         let projectID: String? = switch route {
         case .root, .projects: nil
         case .project(let ref), .tasks(let ref), .specs(let ref), .agents(let ref): try project(ref).id
-        case .task(let ref): try task(ref).projectID
+        case .task(let ref), .comments(let ref): try task(ref).projectID
+        case .comment(let id): try task(try comment(id).taskID).projectID
         case .spec(let ref): try spec(ref).projectID
         case .agent(let ref): try agent(ref).projectID
         }
@@ -94,6 +97,16 @@ public struct Router {
                 "GET": { ok(store.json(try task(ref))) },
                 "PATCH": { try editTask(try task(ref), request) },
                 "DELETE": { try store.deleteTask(try task(ref).id); return deleted },
+            ])
+        case .comments(let taskRef):
+            return try methods(request, [
+                "GET": { ok(store.comments(on: try task(taskRef).id).map(store.json)) },
+                "POST": { try createComment(try task(taskRef), request) },
+            ])
+        case .comment(let id):
+            return try methods(request, [
+                "GET": { ok(store.json(try comment(id))) },
+                "DELETE": { try store.deleteComment(try comment(id).id); return deleted },
             ])
         case .spec(let ref):
             return try methods(request, [
@@ -141,6 +154,10 @@ public struct Router {
         return match
     }
 
+    private func comment(_ id: String) throws -> Comment {
+        guard let match = store.comments.first(where: { $0.id == id }) else { throw StoreError.notFound("comment") }
+        return match
+    }
     private func agent(_ ref: String) throws -> Agent {
         guard let match = store.agent(ref) else { throw StoreError.notFound("agent") }
         return match
@@ -213,6 +230,11 @@ public struct Router {
             if status != task.status || before != nil { try store.move(task.id, to: status, before: target?.id) }
         }
         return ok(store.json(try self.task(task.id)))
+    }
+
+    private func createComment(_ task: BoardTask, _ request: Request) throws -> Response {
+        guard let body = try Fields(request.body, allowed: ["body"]).string("body") else { throw StoreError.invalid("\"body\" is required.") }
+        return Response(status: 201, json: store.json(try store.addComment(to: task.id, body: body)))
     }
 
     // MARK: Specs

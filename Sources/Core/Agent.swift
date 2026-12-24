@@ -35,6 +35,9 @@ public struct Agent: Identifiable, Equatable {
 public enum Actor: Hashable {
     case admin, agent(String)
 
+    /// Nil for the admin, who has no record.
+    var agentID: String? { if case .agent(let id) = self { id } else { nil } }
+
     /// How the person using the app is called. No agent can have this name.
     public static let adminName = "admin"
 }

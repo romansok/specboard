@@ -11,7 +11,8 @@ extension Store {
     func json(_ task: BoardTask) -> [String: Any] {
         ["id": task.id, "key": key(for: task), "projectId": task.projectID, "title": task.title, "description": task.description,
          "status": task.status.rawValue, "priority": task.priority.apiName, "type": task.type.rawValue, "labels": task.labels,
-         "specId": task.specID ?? NSNull(), "owners": task.owners.map(name), "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
+         "specId": task.specID ?? NSNull(), "owners": task.owners.map(name),
+         "commentCount": comments(on: task.id).count, "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
     }
 
     func json(_ spec: Spec, withBody: Bool = true) -> [String: Any] {
@@ -19,6 +20,10 @@ extension Store {
                                    "createdAt": timestamp(spec.created), "updatedAt": timestamp(spec.updated)]
         if withBody { json["body"] = spec.body }
         return json
+    }
+
+    func json(_ comment: Comment) -> [String: Any] {
+        ["id": comment.id, "taskId": comment.taskID, "author": comment.author, "body": comment.body, "createdAt": timestamp(comment.created)]
     }
 
     func json(_ agent: Agent, withBody: Bool = true) -> [String: Any] {

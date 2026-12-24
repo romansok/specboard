@@ -255,6 +255,22 @@ func checkWindows(in dir: URL) throws {
     try store.update(outside)
     check(wait(2, until: { main.layoutIfNeeded(); return title?.stringValue == "English" && labels?.stringValue == "api" }) && side(title) == .left, "an outside change shows in an open task")
 
+    ui.taskSection = .comments
+    func composer() -> NSTextView? { views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.accessibilityLabel() == "New comment" } }
+    wait(3, until: { main.layoutIfNeeded(); return composer() != nil })
+    composer()?.insertText("תגובה", replacementRange: NSRange(location: 0, length: 0))
+    let second = try store.addTask(projectID: project.id, title: "אחרת")
+    ui.show(second)
+    check(wait(3, until: { main.layoutIfNeeded(); return composer()?.string == "" }), "each task has its own unsent comment")
+    ui.show(store.task(task.id)!)
+    check(wait(3, until: { main.layoutIfNeeded(); return composer()?.string == "תגובה" }), "an unsent comment isn't lost when another task is opened")
+    ui.addComment(to: task, in: store)
+    check(store.comments(on: task.id).map(\.body) == ["תגובה"] && store.comments[0].author == "admin" && wait(3, until: { main.layoutIfNeeded(); return composer()?.string == "" }), "a sent comment is the admin's and clears the editor")
+    ui.commentDrafts[task.id] = " "
+    ui.addComment(to: task, in: store)
+    check(ui.errorMessage != nil && ui.commentDrafts[task.id] == " " && store.comments.count == 1, "a comment that isn't saved stays in the editor")
+    (ui.errorMessage, ui.taskSection) = (nil, .details)
+
     let spec = try store.addSpec(projectID: project.id, title: "מפרט", body: "א")
     ui.show(spec)
     var body: NSTextView?

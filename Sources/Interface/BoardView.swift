@@ -91,6 +91,11 @@ private struct CardView: View {
                 .accessibilityLabel(task.type.label)
             Text(store.key(for: task)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             if task.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
+            let comments = store.comments(on: task.id).count
+            if comments > 0 {
+                HStack(spacing: 2) { Image(systemName: "text.bubble"); Text("\(comments)").monospacedDigit().fixedSize() }
+                    .foregroundStyle(.secondary).help("Comments: \(comments)")
+            }
         }
     }
 
@@ -179,38 +184,52 @@ private struct TaskDetail: View {
                 Choice(title: "Priority", selection: field(\.priority), options: Priority.allCases, label: \.label)
                 Choice(title: "Type", selection: field(\.type), options: TaskType.allCases, label: \.label)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Spec").font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    Picker("Spec", selection: field(\.specID)) {
-                        Text("None").tag(String?.none)
-                        ForEach(store.specs(in: task.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
-                    }
-                    .labelsHidden()
-                    if let spec = store.spec(task.specID) {
-                        Button("Open") { ui.show(spec) }
-                    }
-                }
+            Picker("Section", selection: $ui.taskSection) {
+                Text("Details").tag(UI.TaskSection.details)
+                Text(commentCount == 0 ? "Comments" : "Comments (\(commentCount))").tag(UI.TaskSection.comments)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Owners").font(.callout).foregroundStyle(.secondary)
-                Text(task.owners.isEmpty ? "None yet. Whoever changes the status becomes an owner." : store.ownerNames(of: task))
-                    .foregroundStyle(task.owners.isEmpty ? .secondary : .primary)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            .pickerStyle(.segmented).labelsHidden()
+            switch ui.taskSection {
+            case .details: details
+            case .comments: CommentsView(task: task)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Labels, separated by commas").font(.callout).foregroundStyle(.secondary)
-                LabelsField(labels: field(\.labels)).boxed()
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Description").font(.callout).foregroundStyle(.secondary)
-                BidiEditor(text: field(\.description), label: "Description").boxedEditor()
-            }
-            Text("Updated \(task.updated.formatted(.dateTime.day().month().year().hour().minute()))")
-                .font(.callout).foregroundStyle(.secondary)
         }
         .padding(16)
         .confirmDelete($confirming, task: task)
+    }
+
+    private var commentCount: Int { store.comments(on: task.id).count }
+
+    @ViewBuilder private var details: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Spec").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Picker("Spec", selection: field(\.specID)) {
+                    Text("None").tag(String?.none)
+                    ForEach(store.specs(in: task.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
+                }
+                .labelsHidden()
+                if let spec = store.spec(task.specID) {
+                    Button("Open") { ui.show(spec) }
+                }
+            }
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Owners").font(.callout).foregroundStyle(.secondary)
+            Text(task.owners.isEmpty ? "None yet. Whoever changes the status becomes an owner." : store.ownerNames(of: task))
+                .foregroundStyle(task.owners.isEmpty ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Labels, separated by commas").font(.callout).foregroundStyle(.secondary)
+            LabelsField(labels: field(\.labels)).boxed()
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Description").font(.callout).foregroundStyle(.secondary)
+            BidiEditor(text: field(\.description), label: "Description").boxedEditor()
+        }
+        Text("Updated \(task.updated.formatted(.dateTime.day().month().year().hour().minute()))")
+            .font(.callout).foregroundStyle(.secondary)
     }
 }
 

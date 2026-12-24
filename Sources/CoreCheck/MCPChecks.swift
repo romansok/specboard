@@ -48,7 +48,7 @@ func checkMCP(in dir: URL) throws {
 
     // What is offered
     let tools = result(ask("tools/list"))["tools"] as? [[String: Any]] ?? [], names = tools.compactMap { $0["name"] as? String }
-    check(names == Tool.all.map(\.name) && Set(names).count == 15 && !names.contains { $0.contains("delete") }
+    check(names == Tool.all.map(\.name) && Set(names).count == 17 && !names.contains { $0.contains("delete") }
         && Set(Tool.all.map(\.method.rawValue)) == ["GET", "POST", "PATCH"], "MCP offers no way to delete")
     check(Tool.all.allSatisfy { tool in
         let used = Set(tool.path.filter { $0.hasPrefix("{") }.map { String($0.dropFirst().dropLast()) })
@@ -98,6 +98,11 @@ func checkMCP(in dir: URL) throws {
         && titles("list_tasks", ["project": "WEB", "status": "wont_do"]) == ["second"] && titles("list_tasks", ["project": "WEB", "search": "later"]) == ["second"], "MCP supports Won't Do and labels")
 
     check(object("get_task", ["task": "WEB-1"])["owners"] as? [String] == ["בודק 1"] && titles("list_tasks", ["project": "WEB", "owner": "בודק 1", "status": "wont_do"]) == ["second"], "MCP makes the agent an owner of tasks it moves")
+
+    let comment = object("add_comment", ["task": "WEB-1", "body": "@admin מוכן?"]), nameless2 = call("add_comment", ["task": "WEB-1", "body": "x", "actingAs": NSNull()])
+    try store.addComment(to: store.tasks[0].id, body: "כן")
+    let talk = call("list_comments", ["task": "WEB-1"]).json as? [[String: Any]] ?? []
+    check(comment["author"] as? String == "בודק 1" && nameless2.isError && talk.map { $0["author"] as? String } == ["בודק 1", "admin"] && talk.map { $0["body"] as? String } == ["@admin מוכן?", "כן"], "MCP lets an agent talk on a task")
 
     // Protection of text the person wrote
     let blind = call("update_spec", ["spec": specID, "body": "new"])

@@ -96,6 +96,17 @@ public struct BoardTask: Identifiable, Equatable {
     }
 }
 
+/// One message in the conversation about a task.
+public struct Comment: Identifiable, Equatable {
+    public let id: String
+    public let taskID: String
+    /// The agent's name, or `Actor.adminName`. Follows a new name, and stays after the agent is deleted.
+    public let author: String
+    /// Markdown.
+    public let body: String
+    public let created: Date
+}
+
 public struct Spec: Identifiable, Equatable {
     public let id: String
     public let projectID: String
