@@ -27,7 +27,7 @@ extension Tool {
         Tool(name: "update_task", title: "Update task", description: "Changes only the fields you send. Also moves a task between columns (status) or inside a column (before). Changing the status makes you one of the task's owners.",
              method: .update, path: ["tasks", "{task}"], arguments: [.caller, .task] + taskFields(titleRequired: false) + [
                 .body("before", ["type": ["string", "null"], "description": "Puts the task before this one, by id or key, in the same column. null moves it to the end of the column."]),
-                .ifUpdatedAt("description"),
+                .edits(of: "description"), .ifUpdatedAt("description"),
              ], replacedText: "description"),
 
         Tool(name: "list_comments", title: "Read comments", description: "Reads the whole conversation about a task, oldest first. Read it before you start working on a task that has comments.",
@@ -54,9 +54,9 @@ extension Tool {
                 .body("body", .text("Markdown. The title is separate, so don't repeat it as a heading. If left out, the spec starts from a template.")),
                 .body("status", .specStatus("Default: draft.")),
              ]),
-        Tool(name: "update_spec", title: "Update spec", description: "Changes only the fields you send. body replaces the whole text, so read the spec first and send all of it back with your changes.",
+        Tool(name: "update_spec", title: "Update spec", description: "Changes only the fields you send. To change part of the text, such as ticking a requirement, send edits. body replaces all of it.",
              method: .update, path: ["specs", "{spec}"], arguments: [
-                .caller, .spec, .body("title", .text("One line.")), .body("body", .text("The full new Markdown text.")), .body("status", .specStatus), .ifUpdatedAt("body"),
+                .caller, .spec, .body("title", .text("One line.")), .body("body", .text("The full new Markdown text.")), .edits(of: "body"), .body("status", .specStatus), .ifUpdatedAt("body"),
              ], replacedText: "body"),
 
         Tool(name: "list_agents", title: "List agents", description: "Lists the agents that work in a project, with a one-line summary. type is project for an agent made for this project, or reusable for one shared by several projects. Use it to choose the agent that fits the work, then read it with get_agent.",
@@ -78,11 +78,11 @@ extension Tool {
              ]),
         Tool(name: "assign_agent", title: "Assign reusable agent", description: "Lets a reusable agent work in a project too. Ask the user before you assign one. Only the user can unassign it, in the app.",
              method: .assign, path: ["projects", "{project}", "agents", "{agent}"], arguments: [.optionalCaller, .project, .agent]),
-        Tool(name: "update_agent", title: "Update agent", description: "Changes only the fields you send. body replaces all the instructions, so read the agent first and send all of it back with your changes. A change to a reusable agent applies in every project it is assigned to, so ask the user first.",
+        Tool(name: "update_agent", title: "Update agent", description: "Changes only the fields you send. To change part of the instructions, send edits. body replaces all of them. A change to a reusable agent applies in every project it is assigned to, so ask the user first.",
              method: .update, path: ["agents", "{agent}"], arguments: [
                 .caller, .agent, .body("name", .text("One line. Other assistants may be working under the old name.")),
                 .body("category", ["type": ["string", "null"], "description": "Only for a reusable agent. Moves it to this category. null leaves it without one."]),
-                .body("body", .text("The full new Markdown instructions.")), .ifUpdatedAt("body"),
+                .body("body", .text("The full new Markdown instructions.")), .edits(of: "body"), .ifUpdatedAt("body"),
              ], replacedText: "body"),
     ]
 
@@ -115,6 +115,10 @@ private extension Tool.Argument {
 
     static func query(_ name: String, _ schema: [String: Any]) -> Self { Self(name: name, place: .query, schema: schema) }
     static func body(_ name: String, _ schema: [String: Any], required: Bool = false) -> Self { Self(name: name, place: .body, schema: schema, isRequired: required) }
+    static func edits(of field: String) -> Self {
+        .body("edits", ["type": "array", "description": "Changes parts of \(field), in order, instead of sending all of it. Each find must be in it exactly once.",
+                        "items": ["type": "object", "properties": ["find": ["type": "string"], "replace": ["type": "string"]], "required": ["find", "replace"], "additionalProperties": false] as [String: Any]])
+    }
     static func ifUpdatedAt(_ field: String) -> Self {
         .body("ifUpdatedAt", .text("The updatedAt you got when you last read or wrote this text, not one from a list. Required with \(field). If the record changed since then, nothing is saved: read it again and merge."))
     }

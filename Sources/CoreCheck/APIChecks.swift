@@ -47,6 +47,19 @@ func checkRequests(in dir: URL) throws {
     check(titles("projects/WEB/tasks") == ["c", "a", "b"], "setting the same status keeps the place")
     let listed = call("GET", "projects/WEB/tasks?search=d").json as? [[String: Any]]
     check(listed?.count == 1 && listed?.first?["title"] as? String == "a" && listed?.first?["description"] == nil && object(call("GET", "tasks/WEB-1"))["description"] as? String == "d", "the list of tasks leaves out the descriptions, but finds text in them")
+    // Editing parts of a text
+    let text = "## מטרה\n- [ ] one 🚀\n- [ ] two\n- [ ] two more"
+    _ = call("PATCH", "specs/\(specID)", ["body": text])
+    func edit(_ edits: Any, _ more: [String: Any] = [:]) -> Int { call("PATCH", "specs/\(specID)", more.merging(["edits": edits]) { $1 }).status }
+    func body() -> String? { object(call("GET", "specs/\(specID)"))["body"] as? String }
+    check(edit([["find": "- [ ] one 🚀", "replace": "- [x] one 🚀"], ["find": "[x] one", "replace": "[x] first"], ["find": "- [ ] two\n", "replace": ""]]) == 200 && body() == "## מטרה\n- [x] first 🚀\n- [ ] two more", "API edits parts of a text, in order")
+    let unedited = body(), one = ["find": "first", "replace": "1"]
+    check(edit([one, ["find": "gone", "replace": ""]]) == 409 && edit([one, ["find": "- [", "replace": ""]]) == 400 && edit([["find": "", "replace": "x"]]) == 400 && edit([one], ["body": "x"]) == 400 && edit([["find": "first"]]) == 400
+        && edit("x") == 400 && edit([["find": "first", "replace": 1]]) == 400 && edit([one], ["ifUpdatedAt": "old"]) == 409 && edit([["find": "FIRST", "replace": ""]]) == 409 && body() == unedited, "API refuses edits that aren't clear, and then saves none")
+    check((try? "aaa".applying([TextEdit(find: "aa", replace: "b")])) == nil && (try? "a".applying([])) == "a" && (try? "ab".applying([TextEdit(find: "b", replace: "$1\\")])) == "a$1\\", "edits count overlapping matches and keep signs as they are")
+    _ = call("PATCH", "tasks/WEB-2", ["description": "do this"])
+    check(object(call("PATCH", "tasks/WEB-2", ["edits": [["find": "this", "replace": "that"]], "priority": "low"]))["description"] as? String == "do that", "API edits part of a description")
+    _ = call("PATCH", "tasks/WEB-2", ["description": ""])
     let old = String(repeating: "x", count: 300)
     _ = call("PATCH", "tasks/WEB-1", ["description": old]); _ = call("PATCH", "tasks/WEB-1", ["description": "d"])
     func log(_ query: String) -> [String] { list(call("GET", "tasks/WEB-1/changes\(query)")).filter { $0["field"] as? String == "description" }.compactMap { $0["to"] as? String } }

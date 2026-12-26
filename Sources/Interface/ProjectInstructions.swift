@@ -16,7 +16,7 @@ enum ProjectInstructions {
         2. **Get it approved.** Ask the user about anything that is open instead of guessing, and ask them to review the spec. Set it to `ready` only after they approve. **Don't write code for a `draft`.**
         3. **Break it into tasks.** Small ones, each linked to the spec with `specId`. Together they cover every requirement.
         4. **Build it,** task by task, as described below.
-        5. **Check it against the spec.** Tick a requirement in the spec only after you checked that it works. Set the spec to `implemented` when all of them are ticked and its tasks are closed.
+        5. **Check it against the spec.** Tick a requirement in the spec, with `edits` in `update_spec`, only after you checked that it works. Set the spec to `implemented` when all of them are ticked and its tasks are closed.
 
         **When the plan changes,** change the spec before the code. If what will be built is different, set the spec back to `draft` and get it approved again.
 
@@ -57,7 +57,7 @@ enum ProjectInstructions {
 
         ### Rules
 
-        - Read a spec, description or agent right before you replace its text with `update_spec`, `update_task` or `update_agent`. If the board says it changed, read it again and merge.
+        - To change part of a spec, description or agent, send `edits` to `update_spec`, `update_task` or `update_agent`. To replace all of its text, read it right before. If the board says it changed, read it again and merge.
         - Changing a reusable agent changes it in every project it is assigned to. Ask the user first, and never put details of this project in it.
         - Nothing can be deleted through the tools. If something should be deleted, ask the user.
         - If the board isn't available, ask the user to open Specboard. Don't work around it.

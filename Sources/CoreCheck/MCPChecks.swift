@@ -137,6 +137,12 @@ func checkMCP(in dir: URL) throws {
     let fresh = object("get_spec", ["spec": specID])["updatedAt"]!
     check(!call("update_spec", ["spec": specID, "body": "new", "ifUpdatedAt": fresh]).isError && store.spec(specID)?.body == "new" && object("update_spec", ["spec": specID, "status": "implemented"])["status"] as? String == "implemented", "MCP edits a spec")
 
+    // Ticking a box without sending the whole text
+    try store.update({ var spec = store.spec(specID)!; spec.body = "- [ ] a\n- [ ] b"; return spec }())
+    let ticked = object("update_spec", ["spec": specID, "edits": [["find": "- [ ] b", "replace": "- [x] b"]]]), missed = call("update_spec", ["spec": specID, "edits": [["find": "- [ ] b", "replace": "- [x] b"]]])
+    check(ticked["updatedAt"] == nil && ticked["body"] == nil && missed.isError && missed.text.contains("read it again") && store.spec(specID)?.body == "- [ ] a\n- [x] b"
+        && object("update_agent", ["agent": agentID, "edits": [["find": "new", "replace": "newer"]]])["id"] != nil && store.agent(agentID)?.body == "newer", "MCP edits part of a text it doesn't send in full")
+
     // Answers don't repeat what the assistant has or didn't ask for
     let long = String(repeating: "long text ", count: 50), record = object("get_task", ["task": "WEB-2"])
     let wrote = object("update_task", ["task": "WEB-2", "description": long, "ifUpdatedAt": record["updatedAt"]!]), again = call("update_task", ["task": "WEB-2", "description": long + "!", "ifUpdatedAt": wrote["updatedAt"]!])

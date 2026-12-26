@@ -204,11 +204,11 @@ public struct Router {
     }
 
     private func editTask(_ task: BoardTask, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["title", "description", "status", "before", "priority", "type", "labels", "specId", "ifUpdatedAt"])
+        let fields = try Fields(request.body, allowed: ["title", "description", "status", "before", "priority", "type", "labels", "specId", "edits", "ifUpdatedAt"])
         try checkUnchanged(fields, since: task.updated)
         var changed = task
         if let title = try fields.title("title") { changed.title = title }
-        if let description = try fields.string("description") { changed.description = description }
+        if let description = try fields.text("description", changing: task.description) { changed.description = description }
         if let priority = try fields.choice("priority", \Priority.apiName) { changed.priority = priority }
         if let type = try fields.choice("type", \TaskType.rawValue) { changed.type = type }
         if let labels = try fields.strings("labels") { changed.labels = labels }
@@ -250,11 +250,11 @@ public struct Router {
     }
 
     private func editSpec(_ spec: Spec, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["title", "body", "status", "ifUpdatedAt"])
+        let fields = try Fields(request.body, allowed: ["title", "body", "edits", "status", "ifUpdatedAt"])
         try checkUnchanged(fields, since: spec.updated)
         var changed = spec
         if let title = try fields.title("title") { changed.title = title }
-        if let body = try fields.string("body") { changed.body = body }
+        if let body = try fields.text("body", changing: spec.body) { changed.body = body }
         if let status = try fields.choice("status", \SpecStatus.rawValue) { changed.status = status }
         try store.update(changed)
         return ok(store.json(try self.spec(spec.id)))
@@ -287,11 +287,11 @@ public struct Router {
     }
 
     private func editAgent(_ agent: Agent, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["name", "category", "body", "ifUpdatedAt"])
+        let fields = try Fields(request.body, allowed: ["name", "category", "body", "edits", "ifUpdatedAt"])
         try checkUnchanged(fields, since: agent.updated)
         var changed = agent
         if let name = try fields.title("name") { changed.name = name }
-        if let body = try fields.string("body") { changed.body = body }
+        if let body = try fields.text("body", changing: agent.body) { changed.body = body }
         let category = try fields.nullable("category")
         try store.atomically {
             try store.update(changed)

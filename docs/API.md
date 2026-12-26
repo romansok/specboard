@@ -124,6 +124,7 @@ Deleting a project also deletes all its tasks, specs and project agents. Reusabl
 `PATCH` accepts all of these fields, and also:
 
 - `before`: the position in the column. Takes a task from the same column, and moves the edited task before it. `null` moves it to the end of the column. Changing `status` without `before` puts the task at the end of its new column.
+- `edits`: changes parts of the `description`. See [Editing part of a text](#editing-part-of-a-text).
 - `ifUpdatedAt`: protection against overwriting, described below.
 
 ```bash
@@ -294,6 +295,19 @@ curl -X PATCH "$URL/tasks/WEB-1" -H "X-Specboard-Agent: backend-developer" -d '{
 
 The name is not a password: any program on this Mac can use any agent's name.
 
+## Editing part of a text
+
+To change part of a `body` or a `description`, send `edits` in the `PATCH` instead of the whole text. This ticks one requirement in a spec:
+
+```bash
+curl -X PATCH "$URL/specs/$SPEC" -d '{"edits":[{"find":"- [ ] Sign in with Google","replace":"- [x] Sign in with Google"}]}'
+```
+
+- `find` has to match the text exactly, including capital letters and spaces, and be in it once. If it isn't there, the response is `409`. If it is there more than once, the response is `400`: include more of the text around it.
+- Edits are made in order, and are saved together or not at all.
+- An edit can't overwrite a change made elsewhere in the text, so `ifUpdatedAt` isn't needed.
+- `edits` can't be sent together with the full `body` or `description`.
+
 ## Protection against overwriting
 
 You can edit in the app while another program works through the API. To avoid overwriting a change made in the meantime, send the `updatedAt` from your last read when you `PATCH` a task, a spec or an agent:
@@ -318,7 +332,7 @@ If the record has changed since then, the response is `409` and nothing is saved
 | 403 | `forbidden` | The request came from a web page |
 | 404 | `not_found` | The record or address doesn't exist |
 | 405 | `method_not_allowed` | This address doesn't support the method |
-| 409 | `conflict` | The project key or agent name is taken, or the record changed after `ifUpdatedAt` |
+| 409 | `conflict` | The project key or agent name is taken, the record changed after `ifUpdatedAt`, or the text to `find` isn't there |
 | 411 | `invalid` | `Content-Length` is missing (chunked bodies aren't supported) |
 | 413 | `too_large` | The request is over 10 MB |
 | 431 | `invalid` | The request headers are too large |

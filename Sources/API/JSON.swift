@@ -79,6 +79,16 @@ struct Fields {
         return text
     }
 
+    /// A long text after the request: sent in full as `name`, or as `edits` to parts of the current one. Nil if it isn't changed.
+    func text(_ name: String, changing current: String) throws -> String? {
+        guard let value = values["edits"] else { return try string(name) }
+        guard values[name] == nil else { throw StoreError.invalid("Send \"\(name)\" or \"edits\", not both.") }
+        guard let list = value as? [[String: String]], list.allSatisfy({ Set($0.keys) == ["find", "replace"] }) else {
+            throw StoreError.invalid("\"edits\" must be a list of objects with \"find\" and \"replace\", both strings.")
+        }
+        return try current.applying(list.map { TextEdit(find: $0["find"]!, replace: $0["replace"]!) })
+    }
+
     /// A name or title. The app may save an empty one while the user is typing, but a program has no reason to.
     func title(_ name: String) throws -> String? {
         guard let text = try string(name)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }

@@ -80,21 +80,21 @@ Every tool also takes `actingAs`, described above.
 | `list_tasks` | Lists a project's tasks in board order, without their descriptions | **`project`**, `status`, `specId`, `owner`, `search` |
 | `get_task` | Reads one task with its description | **`task`** |
 | `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specId` |
-| `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `ifUpdatedAt` |
+| `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `edits`, `ifUpdatedAt` |
 | `list_comments` | Reads the conversation about a task | **`task`** |
 | `add_comment` | Adds a comment to a task | **`task`**, **`body`** |
 | `list_task_changes` | Reads a task's log: who changed what, and when. Long values are cut to 200 characters unless `text` is `full` | **`task`**, `text` |
 | `list_specs` | Lists a project's specs, without their text | **`project`**, `status`, `search` |
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |
-| `update_spec` | Edits a spec | **`spec`**, `title`, `body`, `status`, `ifUpdatedAt` |
+| `update_spec` | Edits a spec | **`spec`**, `title`, `body`, `edits`, `status`, `ifUpdatedAt` |
 | `list_agents` | Lists the agents that work in a project, of both types, each with a one-line summary | **`project`**, `search` |
 | `list_reusable_agents` | Lists all reusable agents, with the category and the projects of each | `category`, `search` |
 | `get_agent` | Reads one agent with its instructions | **`agent`** |
 | `create_agent` | Adds a project agent | **`project`**, **`name`**, **`body`** |
 | `create_reusable_agent` | Adds a reusable agent, assigned to no project yet | **`name`**, **`category`**, **`body`** |
 | `assign_agent` | Lets a reusable agent work in a project | **`project`**, **`agent`** |
-| `update_agent` | Edits an agent. A reusable one changes in all its projects | **`agent`**, `name`, `category`, `body`, `ifUpdatedAt` |
+| `update_agent` | Edits an agent. A reusable one changes in all its projects | **`agent`**, `name`, `category`, `body`, `edits`, `ifUpdatedAt` |
 
 - `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` and `agent` are ids.
 - `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
@@ -106,6 +106,8 @@ Every tool also takes `actingAs`, described above.
 ## Protecting your text
 
 To replace the `body` of a spec or an agent, or the `description` of a task, the assistant must also send `ifUpdatedAt`: the time of the version it read. If you edited the record since then, nothing is saved, and the assistant is told to read it again and merge.
+
+To change only a part, such as ticking one requirement, the assistant sends `edits`: the exact text to find, and what to put in its place. The rest of the text isn't touched, so your other changes are safe. If the part isn't there anymore, nothing is saved.
 
 Other fields, such as a title or status, can be changed without it, and the last edit wins.
 
