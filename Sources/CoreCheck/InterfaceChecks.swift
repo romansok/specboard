@@ -256,9 +256,26 @@ func checkWindows(in dir: URL) throws {
     wait(2, until: { newAgentName?.stringValue == "admin2" })
     type("ב", in: newAgentName)
     check(pressReturn(in: newAgentName) && store.agents.map(\.name) == ["admin2ב"], "renaming an agent")
-    let newReusable = open(AgentForm(purpose: .newReusable)), reusableName = field("For example: backend-developer", in: newReusable)
+    let newReusable = open(AgentForm(purpose: .newReusable(category: nil))), reusableName = field("For example: backend-developer", in: newReusable)
     type("reviewer", in: reusableName)
     check(pressReturn(in: reusableName) && store.reusableAgents.map(\.name) == ["reviewer"] && ui.place == .reusableAgent(store.reusableAgents[0].id), "Return creates a reusable agent and opens it")
+    func answer(_ purpose: CategoryForm.Purpose, _ text: String) -> Bool {
+        let form = open(CategoryForm(purpose: purpose)), name = field("For example: Development", in: form)
+        if case .rename(let category) = purpose { wait(2, until: { name?.stringValue == category.name }) }
+        form.makeFirstResponder(name)
+        let editor = name?.currentEditor() as? NSTextView
+        editor?.selectAll(nil)
+        editor?.insertText("", replacementRange: NSRange(location: NSNotFound, length: 0))
+        return type(text, in: name) && pressReturn(in: name)
+    }
+    let first = store.reusableAgents[0], named = answer(.new(for: first), "Quality") && store.agentCategoryNames == ["Quality"]
+    let inside = open(AgentForm(purpose: .newReusable(category: "Quality"))), insideName = field("For example: backend-developer", in: inside)
+    type("tester", in: insideName)
+    ui.isExpanded("Quality").wrappedValue = false
+    let created = pressReturn(in: insideName) && store.reusableAgents.map(\.category) == ["Quality", "Quality"] && ui.isExpanded("Quality").wrappedValue
+    check(named && created, "a new category starts with an agent, and another agent is created in it")
+    check(answer(.rename(store.reusableAgents.byCategory[0]), "Checks") && store.reusableAgents.map(\.category) == ["Checks", "Checks"], "renaming a category renames it for all its agents")
+    try store.deleteAgent(store.reusableAgents[1].id)
     ui.show(task)
     ui.tab = .board
 

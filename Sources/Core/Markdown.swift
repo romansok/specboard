@@ -36,7 +36,7 @@ public enum Markdown {
     /// Reading direction of one line, or nil when it has no letters.
     ///
     /// The standard rule looks only at the first letter, which gets Hebrew lines that open with an
-    /// English term wrong ("API של הסוכן"). Here a line is also RTL when at least a third of its words are.
+    /// English term, such as API, wrong. Here a line is also RTL when at least a third of its words are.
     public static func isRTL(_ line: String) -> Bool? {
         let text = line
             .replacingOccurrences(of: #"^\s*[-*+] \[[xX]\]"#, with: "", options: .regularExpression)
@@ -53,10 +53,11 @@ public enum Markdown {
         return first || rtl * 3 >= rtl + ltr
     }
 
-    /// Direction of every source line. Code is LTR; lines without letters follow the line above.
+    /// Direction of every source line. Code is LTR. Lines without letters follow the line above, or the first text when nothing is above.
     public static func directions(_ source: String) -> [Bool] {
-        var previous = true, inCode = false
-        return source.components(separatedBy: "\n").map { line in
+        let lines = source.components(separatedBy: "\n")
+        var previous = lines.lazy.compactMap(isRTL).first ?? false, inCode = false
+        return lines.map { line in
             if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inCode.toggle(); return false }
             if inCode { return false }
             previous = isRTL(line) ?? previous

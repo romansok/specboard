@@ -224,7 +224,7 @@ curl -X POST "$URL/projects/WEB/specs" -d '{"title":"Sign-in","body":"## Goal\nS
 An agent is an AI worker: a name, and Markdown instructions that say what it does and how. There are two types:
 
 - `project`: made for one project, and works only there.
-- `reusable`: works in every project it is assigned to, with the same instructions. It can be in none.
+- `reusable`: works in every project it is assigned to, with the same instructions. It can be in none. Reusable agents are kept in categories.
 
 ```json
 {
@@ -232,6 +232,7 @@ An agent is an AI worker: a name, and Markdown instructions that say what it doe
   "type": "project",
   "projects": ["WEB"],
   "projectId": "4E08EEDB-…",
+  "category": null,
   "name": "backend-developer",
   "body": "## Role\nBuilds and tests the server",
   "createdAt": "2026-12-24T18:02:11.310Z",
@@ -242,15 +243,27 @@ An agent is an AI worker: a name, and Markdown instructions that say what it doe
 | Field | Values | When creating |
 |---|---|---|
 | `name` | One line, up to 60 characters. Can't be `admin`. No two agents that work in the same project can share a name, and no two reusable agents, ignoring capital letters | Required |
+| `category` | Only for a reusable agent. One line, up to 60 characters, or `null` for none | `null` |
 | `body` | Markdown | Required |
 
 - **Lists have a `summary` instead of `body`**: the first line of the instructions that isn't a heading. Read the full text with `GET /v1/agents/{agent}`.
 - `type`, `projects` and `projectId` can't be set in a `PATCH`. `projects` lists the keys of the projects the agent works in. `projectId` is `null` for a reusable agent.
 - A project's list has its own agents first, then the reusable ones, each from oldest to newest.
-- Filter of both lists: `search` (looks in the name and the instructions).
+- Filter of both lists: `search` (looks in the name, the category and the instructions). The list of reusable agents also has the filter `category`.
 - `body` in a `PATCH` replaces all the instructions.
 - A change to a reusable agent applies in all its projects.
 - Deleting an agent also removes it from the owners of its tasks, and a reusable agent from all its projects.
+
+### Categories
+
+```bash
+curl -X PATCH "$URL/agents/$AGENT" -d '{"category":"Development"}'
+```
+
+- A category exists while an agent is in it. Using a new name makes a new category, and it is gone when its last agent leaves.
+- Capital letters don't matter: `development` puts the agent in an existing `Development`.
+- To rename a category, change it for each of its agents, or once in the app.
+- Changing the category doesn't change the agent's `updatedAt`.
 
 ### Assigning a reusable agent
 

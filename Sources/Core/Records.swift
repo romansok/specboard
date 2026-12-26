@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 5
+    private static let schemaVersion = 6
 
     init(file: URL) throws {
         db = try Database(path: file.path)
@@ -25,6 +25,7 @@ final class Records {
             if version < 3 { try createCommentTable() }
             if version < 4 { try createHistoryTable() }
             if version < 5 { try addReusableAgents() }
+            if version < 6 { try addAgentCategories() }
             guard try db.run("PRAGMA foreign_key_check").isEmpty else { throw DatabaseError(message: "The data could not be upgraded, and was left as it was.") }
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
@@ -176,15 +177,16 @@ final class Records {
         return try db.run("SELECT * FROM agents ORDER BY created, rowid").map {
             Agent(id: $0["id"]!.string,
                   scope: $0["project_id"]!.optionalString.map(Agent.Scope.project) ?? .reusable(in: (assigned[$0["id"]!.string] ?? []).map { $0["project_id"]!.string }),
-                  name: $0["name"]!.string,
+                  category: $0["category"]!.optionalString, name: $0["name"]!.string,
                   body: $0["body"]!.string, created: $0["created"]!.date, updated: $0["updated"]!.date)
         }
     }
 
     /// A reusable agent is added without its projects: `assignAgent` adds those.
     func insert(_ agent: Agent) throws {
-        try db.run("INSERT INTO agents (id,project_id,name,body,created,updated) VALUES (?,?,?,?,?,?)",
-                   [.text(agent.id), .optional(agent.scope.ownProjectID), .text(agent.name), .text(agent.body), .date(agent.created), .date(agent.updated)])
+        try db.run("INSERT INTO agents (id,project_id,category,name,body,created,updated) VALUES (?,?,?,?,?,?,?)",
+                   [.text(agent.id), .optional(agent.scope.ownProjectID), .optional(agent.category), .text(agent.name), .text(agent.body),
+                    .date(agent.created), .date(agent.updated)])
     }
 
     func update(_ agent: Agent) throws {
@@ -201,6 +203,10 @@ final class Records {
 
     func unassignAgent(_ id: String, from projectID: String) throws {
         try db.run("DELETE FROM agent_projects WHERE agent_id=? AND project_id=?", [.text(id), .text(projectID)])
+    }
+
+    func setCategory(_ category: String?, of id: String) throws {
+        try db.run("UPDATE agents SET category=? WHERE id=?", [.optional(category), .text(id)])
     }
 
     func makeAgentReusable(_ id: String) throws { try db.run("UPDATE agents SET project_id=NULL WHERE id=?", [.text(id)]) }
@@ -284,5 +290,9 @@ final class Records {
         CREATE TABLE agent_projects (agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
           project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, UNIQUE (agent_id, project_id))
         """)
+    }
+    /// Added in the sixth version. Only reusable agents, which have no project, can have a category.
+    private func addAgentCategories() throws {
+        try db.run("ALTER TABLE agents ADD COLUMN category TEXT CHECK (category IS NULL OR project_id IS NULL)")
     }
 }

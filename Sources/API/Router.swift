@@ -97,16 +97,13 @@ public struct Router {
             ])
         case .agents(let projectRef):
             return try methods(request, [
-                "GET": { try listAgents(store.agents(in: try project(projectRef).id), request) },
-                "POST": {
-                    let project = try project(projectRef)
-                    return try createAgent(request) { try store.addAgent(projectID: project.id, name: $0, body: $1) }
-                },
+                "GET": { try listAgents(try project(projectRef), request) },
+                "POST": { try createAgent(try project(projectRef), request) },
             ])
         case .reusableAgents:
             return try methods(request, [
-                "GET": { try listAgents(store.reusableAgents, request) },
-                "POST": { try createAgent(request) { try store.addReusableAgent(name: $0, body: $1) } },
+                "GET": { try listReusableAgents(request) },
+                "POST": { try createReusableAgent(request) },
             ])
         case .assignment(let agentRef, let projectRef):
             return try methods(request, [
@@ -227,7 +224,7 @@ public struct Router {
     }
 
     private func createComment(_ task: BoardTask, _ request: Request) throws -> Response {
-        guard let body = try Fields(request.body, allowed: ["body"]).string("body") else { throw StoreError.invalid("\"body\" is required.") }
+        let body = try Fields(request.body, allowed: ["body"]).required("body")
         return Response(status: 201, json: store.json(try store.addComment(to: task.id, body: body)))
     }
 
@@ -260,24 +257,41 @@ public struct Router {
 
     // MARK: Agents
 
-    private func listAgents(_ agents: [Agent], _ request: Request) throws -> Response {
-        let search = try filters(request, ["search"])["search"] ?? ""
-        return ok(agents.filter { $0.matches(search: search) }.map { store.json($0, withBody: false) })
+    private func listAgents(_ project: Project, _ request: Request) throws -> Response {
+        let filters = try filters(request, ["search"])
+        return ok(store.agents(in: project.id, matching: filters["search"] ?? "").map { store.json($0, withBody: false) })
     }
 
-    private func createAgent(_ request: Request, add: (_ name: String, _ body: String) throws -> Agent) throws -> Response {
+    private func listReusableAgents(_ request: Request) throws -> Response {
+        let filters = try filters(request, ["category", "search"])
+        return ok(store.reusableAgents.filter { agent in
+            agent.matches(search: filters["search"] ?? "") && (filters["category"].map(agent.isIn) ?? true)
+        }.map { store.json($0, withBody: false) })
+    }
+
+    private func createAgent(_ project: Project, _ request: Request) throws -> Response {
         let fields = try Fields(request.body, allowed: ["name", "body"])
-        guard let body = try fields.string("body") else { throw StoreError.invalid("\"body\" is required.") }
-        return Response(status: 201, json: store.json(try add(fields.requiredTitle("name"), body)))
+        let agent = try store.addAgent(projectID: project.id, name: fields.requiredTitle("name"), body: fields.required("body"))
+        return Response(status: 201, json: store.json(agent))
+    }
+
+    private func createReusableAgent(_ request: Request) throws -> Response {
+        let fields = try Fields(request.body, allowed: ["name", "category", "body"])
+        let agent = try store.addReusableAgent(name: fields.requiredTitle("name"), category: fields.nullable("category") ?? nil, body: fields.required("body"))
+        return Response(status: 201, json: store.json(agent))
     }
 
     private func editAgent(_ agent: Agent, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["name", "body", "ifUpdatedAt"])
+        let fields = try Fields(request.body, allowed: ["name", "category", "body", "ifUpdatedAt"])
         try checkUnchanged(fields, since: agent.updated)
         var changed = agent
         if let name = try fields.title("name") { changed.name = name }
         if let body = try fields.string("body") { changed.body = body }
-        try store.update(changed)
+        let category = try fields.nullable("category")
+        try store.atomically {
+            try store.update(changed)
+            if let category { try store.setCategory(category, of: [agent.id]) }
+        }
         return ok(store.json(try self.agent(agent.id)))
     }
 }

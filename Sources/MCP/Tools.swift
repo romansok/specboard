@@ -22,7 +22,7 @@ extension Tool {
                 .query("search", .text("Looks in the key, title, description and labels.")),
              ]),
         Tool(name: "get_task", title: "Read task", description: "Reads one task.", method: .read, path: ["tasks", "{task}"], arguments: [.optionalCaller, .task]),
-        Tool(name: "create_task", title: "Create task", description: "Adds a task at the end of a column on the board.",
+        Tool(name: "create_task", title: "Create task", description: "Adds a task at the end of a column on the board. Link it with specId to the spec it carries out.",
              method: .create, path: ["projects", "{project}", "tasks"], arguments: [.caller, .project] + taskFields(titleRequired: true, status: "todo", priority: "medium", type: "task")),
         Tool(name: "update_task", title: "Update task", description: "Changes only the fields you send. Also moves a task between columns (status) or inside a column (before). Changing the status makes you one of the task's owners.",
              method: .update, path: ["tasks", "{task}"], arguments: [.caller, .task] + taskFields(titleRequired: false) + [
@@ -48,7 +48,7 @@ extension Tool {
         Tool(name: "create_spec", title: "Create spec", description: "Adds a spec: a Markdown document that describes what to build. Tasks can be linked to it with specId.",
              method: .create, path: ["projects", "{project}", "specs"], arguments: [
                 .caller, .project, .body("title", .text("One line."), required: true),
-                .body("body", .text("Markdown. The title is separate, so don't repeat it as a heading. If left out, the spec starts from a template in Hebrew.")),
+                .body("body", .text("Markdown. The title is separate, so don't repeat it as a heading. If left out, the spec starts from a template.")),
                 .body("status", .specStatus("Default: draft.")),
              ]),
         Tool(name: "update_spec", title: "Update spec", description: "Changes only the fields you send. body replaces the whole text, so read the spec first and send all of it back with your changes.",
@@ -58,8 +58,8 @@ extension Tool {
 
         Tool(name: "list_agents", title: "List agents", description: "Lists the agents that work in a project, with a one-line summary. type is project for an agent made for this project, or reusable for one shared by several projects. Use it to choose the agent that fits the work, then read it with get_agent.",
              method: .read, path: ["projects", "{project}", "agents"], arguments: [.optionalCaller, .project, .agentSearch]),
-        Tool(name: "list_reusable_agents", title: "List reusable agents", description: "Lists all reusable agents with a one-line summary and the projects each is assigned to. When no agent of the project fits, look here before suggesting a new one.",
-             method: .read, path: ["agents"], arguments: [.optionalCaller, .agentSearch]),
+        Tool(name: "list_reusable_agents", title: "List reusable agents", description: "Lists all reusable agents with a one-line summary, their category and the projects each is assigned to. When no agent of the project fits, look here before suggesting a new one.",
+             method: .read, path: ["agents"], arguments: [.optionalCaller, .query("category", .text("Only agents in this category.")), .agentSearch]),
         Tool(name: "get_agent", title: "Read agent", description: "Reads one agent with its full Markdown instructions. Follow them when you work as this agent.",
              method: .read, path: ["agents", "{agent}"], arguments: [.optionalCaller, .agent]),
         Tool(name: "create_agent", title: "Create project agent", description: "Adds an agent that works only in this project. Ask the user before you create one.",
@@ -68,13 +68,17 @@ extension Tool {
              ]),
         Tool(name: "create_reusable_agent", title: "Create reusable agent", description: "Adds an agent that can work in several projects. It works in none until you assign it with assign_agent. Ask the user before you create one.",
              method: .create, path: ["agents"], arguments: [
-                .optionalCaller, .agentName("Unique among reusable agents"), .agentBody,
+                .optionalCaller, .agentName("Unique among reusable agents"),
+                .body("category", .text("The kind of work it does, such as Development. Use a category from list_reusable_agents if one fits. A new name makes a new category."), required: true),
+                .agentBody,
              ]),
         Tool(name: "assign_agent", title: "Assign reusable agent", description: "Lets a reusable agent work in a project too. Ask the user before you assign one. Only the user can unassign it, in the app.",
              method: .assign, path: ["projects", "{project}", "agents", "{agent}"], arguments: [.optionalCaller, .project, .agent]),
         Tool(name: "update_agent", title: "Update agent", description: "Changes only the fields you send. body replaces all the instructions, so read the agent first and send all of it back with your changes. A change to a reusable agent applies in every project it is assigned to, so ask the user first.",
              method: .update, path: ["agents", "{agent}"], arguments: [
-                .caller, .agent, .body("name", .text("One line. Other assistants may be working under the old name.")), .body("body", .text("The full new Markdown instructions.")), .ifUpdatedAt("body"),
+                .caller, .agent, .body("name", .text("One line. Other assistants may be working under the old name.")),
+                .body("category", ["type": ["string", "null"], "description": "Only for a reusable agent. Moves it to this category. null leaves it without one."]),
+                .body("body", .text("The full new Markdown instructions.")), .ifUpdatedAt("body"),
              ], replacedText: "body"),
     ]
 
@@ -98,7 +102,7 @@ private extension Tool.Argument {
     static let optionalCaller = Self(name: "actingAs", place: .caller, schema: .text(callerNote + " Leave out only when you haven't chosen an agent yet."))
     static let agent = Self(name: "agent", place: .path, schema: .text("The agent's id."), isRequired: true)
     static func agentName(_ rule: String) -> Self { .body("name", .text("One line, up to 60 characters. \(rule), and not admin."), required: true) }
-    static let agentSearch = Self.query("search", .text("Looks in the name and the instructions."))
+    static let agentSearch = Self.query("search", .text("Looks in the name, the category and the instructions."))
     static let agentBody = Self.body("body", .text("The agent's instructions in Markdown: its role, when to use it, how it works and what it doesn't do. Put the role first, since the first line is the summary."), required: true)
     static let project = Self(name: "project", place: .path, schema: .text("The project's key, such as WEB, or its id."), isRequired: true)
     static let task = Self(name: "task", place: .path, schema: .text("The task's key, such as WEB-5, or its id."), isRequired: true)

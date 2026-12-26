@@ -58,8 +58,11 @@ func checkMCP(in dir: URL) throws {
     }, "MCP tools are described consistently")
 
     let instructions = ProjectInstructions.text(projectKey: "WEB")
+    let builtIn = [Agent.template, Spec.template, instructions] + Tool.all.map { "\($0.json)" }
+    check(!builtIn.contains { $0.range(of: #"\p{Hebrew}"#, options: .regularExpression) != nil || $0.contains("Hebrew") }, "templates, instructions and tools are in English and don't assume Hebrew")
     let named = Set(instructions.split(separator: "`").map(String.init).filter { $0.contains("_") && !$0.contains(" ") })
-    check(named.count >= 5 && named.isSubset(of: names + Status.allCases.map(\.rawValue)) && ["list_agents", "list_reusable_agents", "assign_agent", "create_agent", "create_reusable_agent"].allSatisfy(named.contains) && instructions.contains("**WEB**") && ProjectInstructions.text(projectKey: nil).contains("{KEY}"), "the CLAUDE.md instructions name only tools and statuses that exist")
+    check(named.count >= 5 && named.isSubset(of: names + Status.allCases.map(\.rawValue)) && ["list_specs", "get_spec", "create_spec", "update_spec", "update_task", "list_agents", "get_agent", "list_reusable_agents", "assign_agent", "create_agent", "create_reusable_agent"].allSatisfy(named.contains)
+        && (SpecStatus.allCases.map(\.rawValue) + ["done", "wont_do", "in_progress"]).allSatisfy { instructions.contains("`\($0)`") } && instructions.contains("**WEB**") && ProjectInstructions.text(projectKey: nil).contains("{KEY}"), "the CLAUDE.md instructions name only tools and statuses that exist")
 
     // The app is closed, then something else is at its address, then it opens
     let closed = call("list_projects")
@@ -83,11 +86,14 @@ func checkMCP(in dir: URL) throws {
     let nameless = call("create_task", ["project": "WEB", "title": "x", "actingAs": NSNull()]), ghost = call("create_task", ["project": "WEB", "title": "x", "actingAs": "ghost"])
     check(nameless.isError && nameless.text.contains("\"actingAs\" is required") && ghost.isError && ghost.text.contains("The agents are: בודק 1") && call("list_tasks", ["project": "WEB", "actingAs": "admin"]).isError && store.tasks.isEmpty,
           "MCP work on tasks needs an agent of the project")
-    let reusable = object("create_reusable_agent", ["name": "reviewer", "body": "reviews"]), reusableID = reusable["id"] as? String ?? ""
+    let reusable = object("create_reusable_agent", ["name": "reviewer", "category": "Quality", "body": "reviews"]), reusableID = reusable["id"] as? String ?? ""
     let before = call("list_agents", ["project": "WEB"]).json as? [[String: Any]] ?? [], assigned = object("assign_agent", ["project": "WEB", "agent": reusableID])
     let types = (call("list_agents", ["project": "WEB"]).json as? [[String: Any]] ?? []).map { $0["type"] as? String }
     check(before.count == 1 && assigned["projects"] as? [String] == ["WEB"] && types == ["project", "reusable"] && (call("list_reusable_agents", ["search": "REVIEW", "actingAs": "reviewer"]).json as? [[String: Any]])?.first?["summary"] as? String == "reviews"
         && call("assign_agent", ["project": "WEB", "agent": agentID]).text.contains("Only reusable agents"), "MCP creates, finds and assigns reusable agents")
+    let review = object("update_agent", ["agent": reusableID, "category": "Review"])["category"] as? String
+    check(reusable["category"] as? String == "Quality" && review == "Review" && (call("list_reusable_agents", ["category": "review"]).json as? [Any])?.count == 1 && (call("list_reusable_agents", ["category": "Quality"]).json as? [Any])?.isEmpty == true
+        && call("create_reusable_agent", ["name": "x", "body": "x"]).text.contains("\"category\" is required") && object("update_agent", ["agent": reusableID, "category": NSNull()])["category"] is NSNull, "MCP keeps reusable agents in categories")
     try store.deleteAgent(reusableID)
     check(Tool.all.allSatisfy { $0.arguments.filter { $0.place == .caller }.count == 1 }, "every MCP tool can be used in an agent's name")
 

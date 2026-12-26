@@ -25,6 +25,8 @@ public struct Agent: Identifiable, Equatable {
 
     public let id: String
     public internal(set) var scope: Scope
+    /// Groups reusable agents, such as "Development". Always nil for a project agent.
+    public internal(set) var category: String?
     public var name: String
     public var body: String
     public let created: Date
@@ -33,8 +35,11 @@ public struct Agent: Identifiable, Equatable {
     /// Agents are known by name, whatever its capital letters.
     public func isNamed(_ name: String) -> Bool { self.name.caseInsensitiveCompare(name) == .orderedSame }
 
-    /// Looks in the name and the instructions.
-    public func matches(search: String) -> Bool { "\(name) \(body)".matches(search: search) }
+    /// The same goes for categories.
+    public func isIn(category: String) -> Bool { self.category?.caseInsensitiveCompare(category) == .orderedSame }
+
+    /// Looks in the name, the category and the instructions.
+    public func matches(search: String) -> Bool { "\(name) \(category ?? "") \(body)".matches(search: search) }
 
     /// The first line of text in the instructions, for choosing an agent without reading everything.
     public var summary: String {
@@ -44,18 +49,35 @@ public struct Agent: Identifiable, Equatable {
     }
 
     public static let template = """
-    ## תפקיד
-    מה הסוכן עושה?
+    ## Role
+    What does this agent do?
 
-    ## מתי להשתמש בו
-    - סוג המשימות שמתאים לו
+    ## When to use it
+    - The kind of tasks it fits
 
-    ## איך הוא עובד
-    1. שלב ראשון
+    ## How it works
+    1. First step
 
-    ## גבולות
-    - מה הוא לא עושה
+    ## Limits
+    - What it doesn't do
     """
+}
+
+/// Reusable agents that are kept together. A category has no record of its own: it exists while an agent is in it.
+public struct AgentCategory: Identifiable, Equatable {
+    /// Nil for the agents that have no category.
+    public let name: String?
+    public let agents: [Agent]
+    public var id: String? { name }
+}
+
+public extension [Agent] {
+    /// The categories from A to Z, then the agents without one.
+    var byCategory: [AgentCategory] {
+        let groups = Dictionary(grouping: self, by: \.category)
+        let names = groups.keys.compactMap { $0 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (names + [nil]).compactMap { name in groups[name].map { AgentCategory(name: name, agents: $0) } }
+    }
 }
 
 /// Who makes a change: the person using the app, or one of the agents.

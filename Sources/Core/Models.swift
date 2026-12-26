@@ -129,22 +129,22 @@ public struct Spec: Identifiable, Equatable {
     public var updated: Date
 
     public static let template = """
-    ## מטרה
-    איזו בעיה זה פותר, ועבור מי?
+    ## Goal
+    What problem does this solve, and for whom?
 
-    ## דרישות
-    - [ ] דרישה ראשונה
+    ## Requirements
+    - [ ] First requirement
 
-    ## מחוץ לתחום
-    - מה לא נעשה בגרסה הזו
+    ## Out of scope
+    - What this version won't do
 
-    ## תכנון
-    איך זה יעבוד? שלבים, מרכיבים ותלויות.
+    ## Plan
+    How will it work? Steps, parts and dependencies.
 
-    ## מדדי הצלחה
-    איך נדע שהגענו למטרה?
+    ## Success criteria
+    How will we know the goal was reached?
 
-    ## שאלות פתוחות
-    - שאלה ראשונה
+    ## Open questions
+    - First question
     """
 }

@@ -13,6 +13,7 @@ try MainActor.assumeIsolated {
     checkModels()
     try checkAgents(in: dir)
     try checkReusableAgents(in: dir)
+    try checkAgentCategories(in: dir)
     try checkUpgrade(in: dir)
     try checkComments(in: dir)
     try checkTaskLog(in: dir)

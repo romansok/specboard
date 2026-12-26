@@ -12,6 +12,9 @@ extension Store {
 
     public var reusableAgents: [Agent] { agents.filter(\.scope.isReusable) }
 
+    /// From A to Z.
+    public var agentCategoryNames: [String] { reusableAgents.byCategory.compactMap(\.name) }
+
     private func validAgentName(_ text: String, for scope: Agent.Scope, except id: String? = nil) throws -> String {
         let name = try requiredTitle(text, "An agent needs a name.")
         guard name.count <= 60 else { throw StoreError.invalid("An agent's name can have up to 60 characters.") }
@@ -42,20 +45,42 @@ extension Store {
 
     /// It works nowhere until it is assigned to a project.
     @discardableResult
-    public func addReusableAgent(name: String, body: String = Agent.template) throws -> Agent {
-        try addAgent(.reusable(in: []), name, body)
+    public func addReusableAgent(name: String, category: String? = nil, body: String = Agent.template) throws -> Agent {
+        try addAgent(.reusable(in: []), category: try category.map { try validCategory($0) }, name, body)
     }
 
-    private func addAgent(_ scope: Agent.Scope, _ name: String, _ body: String) throws -> Agent {
+    private func addAgent(_ scope: Agent.Scope, category: String? = nil, _ name: String, _ body: String) throws -> Agent {
         let name = try validAgentName(name, for: scope), now = now()
-        let agent = Agent(id: UUID().uuidString, scope: scope, name: name, body: body, created: now, updated: now)
+        let agent = Agent(id: UUID().uuidString, scope: scope, category: category, name: name, body: body, created: now, updated: now)
         try records.insert(agent)
         agents.append(agent)
         logChange("\(scope.isReusable ? "Reusable agent" : "Agent") \"\(name)\" created")
         return agent
     }
 
-    // Where an agent works isn't an edit of its text, so changing it can't get in the way of someone editing it.
+    // Where an agent works and its category aren't edits of its text, so changing them can't get in the way of someone editing it.
+
+    /// Moves reusable agents to a category, or to none. Moving all the agents of a category renames it.
+    public func setCategory(_ category: String?, of ids: [String]) throws {
+        let places = try ids.map { try index(of: $0, in: agents, "agent") }
+        if let own = places.first(where: { !agents[$0].scope.isReusable }) {
+            throw StoreError.invalid("\(agents[own].name) belongs to one project. Only reusable agents have a category.")
+        }
+        let category = try category.map { try validCategory($0, except: ids) }
+        let changed = places.filter { agents[$0].category != category }
+        try records.transaction { for i in changed { try records.setCategory(category, of: agents[i].id) } }
+        for i in changed {
+            agents[i].category = category
+            logChange("Agent \"\(agents[i].name)\" \(category.map { "moved to the category \"\($0)\"" } ?? "removed from its category")")
+        }
+    }
+
+    /// Returns the name the way other agents already have it, so capital letters don't split a category in two.
+    private func validCategory(_ text: String, except ids: [String] = []) throws -> String {
+        let name = try requiredTitle(text, "A category needs a name.")
+        guard name.count <= 60 else { throw StoreError.invalid("A category's name can have up to 60 characters.") }
+        return agents.first { !ids.contains($0.id) && $0.isIn(category: name) }?.category ?? name
+    }
 
     /// Lets a reusable agent work in a project.
     public func assignAgent(_ id: String, to projectID: String) throws {
@@ -100,12 +125,12 @@ extension Store {
         logChange("Agent \"\(agents[i].name)\" made reusable")
     }
 
-    /// Saves a new name or text. Where the agent works is left as it is.
+    /// Saves a new name or text. Where the agent works and its category are left as they are.
     public func update(_ changed: Agent) throws {
         let i = try index(of: changed.id, in: agents, "agent")
         let old = agents[i]
         var agent = changed
-        agent.scope = old.scope
+        (agent.scope, agent.category) = (old.scope, old.category)
         guard agent != old else { return }
         let isRenamed = agent.name != old.name
         if isRenamed { agent.name = try validAgentName(agent.name, for: agent.scope, except: agent.id) }

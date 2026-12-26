@@ -9,7 +9,7 @@ func checkAgents(in dir: URL) throws {
     let web = try store.addProject(name: "Web", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
     var dev = try store.addAgent(projectID: web.id, name: " מפתח ", body: "## Role\n\n  secret-role \nmore")
     let qa = try store.addAgent(projectID: web.id, name: "QA")
-    check(dev.name == "מפתח" && dev.summary == "secret-role" && qa.summary == "מה הסוכן עושה?" && dev.markdown == "# מפתח\n\n## Role\n\n  secret-role \nmore\n" && qa.fileName == "QA.md"
+    check(dev.name == "מפתח" && dev.summary == "secret-role" && qa.summary == "What does this agent do?" && dev.markdown == "# מפתח\n\n## Role\n\n  secret-role \nmore\n" && qa.fileName == "QA.md"
         && Agent(id: "", scope: .project(""), name: "", body: "# x\n---\n", created: Date(), updated: Date()).summary == "", "agents have a name and instructions")
     check(["", "a\nb", "Admin", "ADMIN ", String(repeating: "x", count: 61)].allSatisfy { name in isInvalid(refusal { try store.addAgent(projectID: web.id, name: name) }) }
         && refusal { try store.addAgent(projectID: "x", name: "a") } == .notFound("project"), "agent names that can't be used are refused")
@@ -65,7 +65,7 @@ func checkAgents(in dir: URL) throws {
 /// The agents table as it was before there were reusable agents.
 private let oldAgents = [
     "CREATE TABLE old (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, UNIQUE (project_id, name))",
-    "INSERT INTO old SELECT * FROM agents", "DROP TABLE agent_projects", "DROP TABLE agents", "ALTER TABLE old RENAME TO agents",
+    "INSERT INTO old SELECT id,project_id,name,body,created,updated FROM agents", "DROP TABLE agent_projects", "DROP TABLE agents", "ALTER TABLE old RENAME TO agents",
 ]
 
 /// Agents that work in several projects.
@@ -120,6 +120,41 @@ func checkReusableAgents(in dir: URL) throws {
     check(try store.agents(in: app.id).isEmpty && reopened(), "deleting a reusable agent removes it from every project")
 }
 
+/// The categories that reusable agents are kept in.
+@MainActor
+func checkAgentCategories(in dir: URL) throws {
+    let folder = dir.appendingPathComponent("categories"), log = Log(directory: folder), store = try Store(directory: folder, log: log)
+    let web = try store.addProject(name: "Web", key: "WEB"), dev = try store.addAgent(projectID: web.id, name: "dev")
+    func groups() -> [String] { store.reusableAgents.byCategory.map { "\($0.name ?? "-"): \($0.agents.map(\.name).joined(separator: ","))" } }
+    func reopened() throws -> Bool { try Store(directory: folder).agents == store.agents }
+    let a = try store.addReusableAgent(name: "a"), b = try store.addReusableAgent(name: "b", category: " Testing "), c = try store.addReusableAgent(name: "c", category: "Design")
+    let d = try store.addReusableAgent(name: "d", category: "TESTING")
+    check(try groups() == ["Design: c", "Testing: b,d", "-: a"] && store.agentCategoryNames == ["Design", "Testing"] && dev.category == nil && reopened(), "reusable agents are grouped by category, whatever its capital letters")
+    try store.setCategory("design", of: [a.id])
+    check(try groups() == ["Design: a,c", "Testing: b,d"] && store.agent(a.id)?.updated == a.updated && reopened(), "an agent moves to an existing category")
+    try store.setCategory("testing", of: [b.id, d.id])
+    check(try groups() == ["Design: a,c", "testing: b,d"] && reopened(), "a category can change its own name's letters")
+    try store.setCategory("עיצוב", of: [c.id, a.id])
+    check(try groups() == ["testing: b,d", "עיצוב: a,c"] && reopened(), "moving all its agents renames a category")
+    try store.setCategory("Testing", of: [c.id, a.id])
+    check(groups() == ["testing: a,b,c,d"], "two categories can become one")
+    let before = store.agents
+    check(["", " ", "a\nb", String(repeating: "x", count: 61)].allSatisfy { name in isInvalid(refusal { try store.setCategory(name, of: [a.id]) }) && isInvalid(refusal { try store.addReusableAgent(name: "e", category: name) }) }
+        && isInvalid(refusal { try store.setCategory("x", of: [a.id, dev.id]) }) && refusal { try store.setCategory("x", of: [a.id, "x"]) } == .notFound("agent") && store.agents == before, "a category that can't be used changes nothing")
+    var edited = store.agent(a.id)!
+    (edited.body, edited.category) = ("new", "other")
+    try store.update(edited)
+    check(store.agent(a.id)?.body == "new" && store.agent(a.id)?.category == "testing" && store.reusableAgents.filter { $0.matches(search: "TEST") }.count == 4, "editing an agent keeps its category, and searching finds it")
+    _ = refusal { try store.atomically { try store.setCategory(nil, of: [a.id]); throw StoreError.notFound("x") } }
+    check(store.agent(a.id)?.category == "testing", "an undone change leaves the category as it was")
+    try store.setCategory(nil, of: [a.id, b.id, c.id, d.id])
+    try store.makeAgentReusable(dev.id)
+    check(try groups() == ["-: dev,a,b,c,d"] && reopened(), "removing a category keeps its agents")
+    log.flush()
+    let text = try String(contentsOf: log.file!, encoding: .utf8)
+    check(text.contains("admin: Agent \"a\" moved to the category \"Design\"") && text.contains("admin: Agent \"a\" removed from its category"), "the log says when an agent changes category")
+}
+
 /// Data from version 1.5 and earlier, which had no agents or comments, and from later versions with older data.
 @MainActor
 func checkUpgrade(in dir: URL) throws {
@@ -171,6 +206,14 @@ func checkUpgrade(in dir: URL) throws {
     let from4 = try Store(directory: folder)
     check(try from4.agents == from3.agents && from4.tasks == from3.tasks && from4.task("t")?.owners.contains(.agent(agent.id)) == true && from4.comments == from3.comments && from4.changes(of: "t") == from3.changes(of: "t"), "data from 1.9 opens unchanged")
     try from4.makeAgentReusable(agent.id)
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in ["ALTER TABLE agents DROP COLUMN category", "PRAGMA user_version = 5"] { try db.run(sql) }
+    }
+    let from5 = try Store(directory: folder)
+    check(from5.agents == from4.agents && from5.tasks == from4.tasks && from5.comments == from4.comments, "data from 1.10 opens unchanged, without categories")
+    try from5.setCategory("x", of: [agent.id])
+    check(try Store(directory: folder).agent(agent.id)?.category == "x", "older reusable agents can get a category")
     var renamed = from4.agent(agent.id)!
     renamed.name = "b"
     try from4.update(renamed)
@@ -180,7 +223,7 @@ func checkUpgrade(in dir: URL) throws {
     check(after.agents.isEmpty && after.task("t")?.owners == [.admin] && after.comments.last?.author == "b", "deleting still follows the links after an upgrade")
     do {
         let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
-        for sql in ["PRAGMA foreign_keys = OFF", "INSERT INTO agents VALUES ('x','gone','x','',1,1)"] + oldAgents + ["PRAGMA user_version = 4"] { try db.run(sql) }
+        for sql in ["PRAGMA foreign_keys = OFF", "INSERT INTO agents (id,project_id,name,body,created,updated) VALUES ('x','gone','x','',1,1)"] + oldAgents + ["PRAGMA user_version = 4"] { try db.run(sql) }
     }
     check((try? Store(directory: folder)) == nil, "data that can't be upgraded isn't opened")
     let kept = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
@@ -236,5 +279,14 @@ func checkAgentRequests(in dir: URL) throws {
     let tester = store.agents(in: web.id)[0].id
     check(call("PUT", "projects/OTH/agents/\(tester)").status == 400 && call("PUT", "projects/OTH/agents/x").status == 404 && call("PUT", "projects/x/agents/\(sharedID)").status == 404 && call("GET", place).status == 405 && call("PATCH", "agents/\(sharedID)", ["projects": []]).status == 400
         && call("POST", "projects/OTH/agents", ["name": "Reviewer", "body": ""]).status == 409, "API explains mistakes about reusable agents")
+    let sorted = call("PATCH", "agents/\(sharedID)", ["category": " Quality "]), second = call("POST", "agents", ["name": "tester", "body": "t", "category": "quality"])
+    func inCategory(_ name: String) -> Int { call("GET", "agents", query: ["category": name]).list.count }
+    check(shared.json["category"] is NSNull && made.json["category"] is NSNull && sorted.json["category"] as? String == "Quality" && second.status == 201 && second.json["category"] as? String == "Quality"
+        && inCategory("QUALITY") == 2 && inCategory("other") == 0 && call("GET", "agents", query: ["search": "qual"]).list.first?["category"] as? String == "Quality", "API keeps reusable agents in categories")
+    let mixed = call("PATCH", "agents/\(sharedID)", ["name": "other", "category": ""])
+    check(mixed.status == 400 && store.agent(sharedID)?.name == "reviewer" && call("PATCH", "agents/\(tester)", ["category": "x"]).status == 400 && call("POST", "projects/OTH/agents", ["name": "x", "body": "", "category": "x"]).status == 400
+        && call("PATCH", "agents/\(sharedID)", ["category": 5]).status == 400 && call("GET", "projects/OTH/agents", query: ["category": "x"]).status == 400, "API explains mistakes about categories, and saves all of an edit or nothing")
+    let cleared = call("PATCH", "agents/\(sharedID)", ["name": "Reviewer", "category": NSNull()])
+    check(cleared.json["category"] is NSNull && cleared.json["name"] as? String == "Reviewer" && inCategory("quality") == 1, "API takes an agent out of its category")
     check(call("DELETE", place).status == 204 && call("DELETE", place).status == 204 && call("GET", "projects/OTH/agents").list.isEmpty && call("GET", "agents/\(sharedID)").status == 200, "API unassigns a reusable agent without deleting it")
 }

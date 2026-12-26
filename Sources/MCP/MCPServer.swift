@@ -10,16 +10,18 @@ public struct MCPServer: Sendable {
     private static let meta = "io.modelcontextprotocol/"
     private static let instructions = """
     Specboard is the user's task board and spec editor, open on their Mac. Changes appear on their screen right away.
-    Projects hold tasks (keys such as WEB-5), specs (Markdown documents) and agents. A task can be linked to a spec.
+    The board is for spec-driven development. A spec is a Markdown document that says what to build. Write it first as a draft, \
+    set it to ready only after the user approves it, then make tasks linked to it (keys such as WEB-5) and build. \
+    Set it to implemented when everything in it was built and checked.
     An agent is a name with Markdown instructions. A project agent works only in its project. \
-    A reusable agent works in every project it is assigned to. \
+    A reusable agent works in every project it is assigned to, and is kept in a category, such as Development. \
     Work on tasks and specs is done as an agent: choose one with list_agents, \
     read it with get_agent, follow its instructions, and send its name as actingAs with every call. \
     A task can need several agents: do each part as the agent it belongs to. \
     Agents talk to each other and to the user in the comments of a task (commentCount says how many there are).
     If no agent fits, look in list_reusable_agents, then ask the user whether to assign one of those or create a new one. The user is called admin.
     The user may edit at the same time, so read a record right before replacing its text.
-    Write in the language the project already uses, which is often Hebrew.
+    Write in the language the project already uses.
     Nothing can be deleted here. If something should be deleted, tell the user, who can do it in the app.
     """
 

@@ -14,6 +14,7 @@ func checkMarkdown() {
         && Markdown.isRTL("2. Deploy לסביבת staging") == true
         && Markdown.isRTL("Use the word שלום here") == false && Markdown.isRTL("- 12") == nil, "line direction")
     check(Markdown.directions("שלום\n- \n```\nשלום\n```\n\nhello") == [true, true, false, false, false, true, false], "directions in a document")
+    check(Markdown.directions("") == [false] && Markdown.directions("\n- \nhello") == [false, false, false] && Markdown.directions("\n- \nשלום") == [true, true, true], "text that doesn't start with words follows the first words, and is left to right when empty")
     check(Markdown.continuation(of: "  - [x] א") == "  - [ ] " && Markdown.continuation(of: "9. a") == "10. "
         && Markdown.continuation(of: "- ") == "" && Markdown.continuation(of: "a") == nil, "list continuation")
     check(Markdown.parse("a\n---\n| x |\n|--|\ny\n12) z\n\t* t\n-\n#no\n####### x") == [

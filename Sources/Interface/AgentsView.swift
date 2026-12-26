@@ -12,7 +12,10 @@ struct AgentsView: View {
             RecordBrowser(all: agents, matching: store.agents(in: project.id, matching: ui.search), chosenID: $ui.agentID, prompt: "Choose an agent from the list") { agent in
                 BidiText(agent.name).lineLimit(2)
                 BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                Pill(text: agent.scope.label, color: agent.scope.color)
+                HStack(spacing: 6) {
+                    Pill(text: agent.scope.label, color: agent.scope.color)
+                    if let category = agent.category { Text(category.bidi).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                }
             } editor: { AgentEditor(agent: $0) }
         } else {
             ContentUnavailableView {
@@ -37,9 +40,13 @@ struct AssignAgentMenu: View {
     var body: some View {
         let available = store.reusableAgents.filter { !$0.scope.projectIDs.contains(project.id) }
         Menu("Add Reusable Agent") {
-            ForEach(available) { agent in
-                Button(agent.name.bidi) {
-                    if ui.attempt({ try store.assignAgent(agent.id, to: project.id) }) != nil { ui.agentID = agent.id }
+            ForEach(available.byCategory) { category in
+                Section(category.title.bidi) {
+                    ForEach(category.agents) { agent in
+                        Button(agent.name.bidi) {
+                            if ui.attempt({ try store.assignAgent(agent.id, to: project.id) }) != nil { ui.agentID = agent.id }
+                        }
+                    }
                 }
             }
             if available.isEmpty { Text(store.reusableAgents.isEmpty ? "There are no reusable agents yet" : "All reusable agents are already here") }

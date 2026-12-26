@@ -38,7 +38,7 @@ struct AgentEditor: View {
     }
 }
 
-/// Says where a reusable agent works, and changes it.
+/// Says where a reusable agent works and its category, and changes them.
 private struct AssignmentBar: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
@@ -61,6 +61,9 @@ private struct AssignmentBar: View {
         HStack {
             Text(summary).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
+            Menu("Category: \((agent.category ?? "None").isolated)") { CategoryChoices(agent: agent) }
+                .redrawnWithAppearance()
+                .fixedSize()
             Menu("Projects") {
                 ForEach(store.projects) { Toggle($0.name.bidi, isOn: isAssigned(to: $0)) }
                 if store.projects.isEmpty { Text("There are no projects yet") }

@@ -12,7 +12,7 @@ final class UI: ObservableObject {
     enum TaskSection: Hashable { case details, comments, log }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
-        case agent(AgentForm.Purpose), projectInstructions
+        case agent(AgentForm.Purpose), category(CategoryForm.Purpose), projectInstructions
         var id: String {
             switch self {
             case .newProject: "new-project"
@@ -20,6 +20,7 @@ final class UI: ObservableObject {
             case .newTask: "new-task"
             case .importSpecs: "import"
             case .agent(let purpose): purpose.id
+            case .category(let purpose): purpose.id
             case .projectInstructions: "instructions"
             }
         }
@@ -44,6 +45,8 @@ final class UI: ObservableObject {
     @Published var taskSection = TaskSection.details
     /// Comments that were started and not sent, by task, so opening another task doesn't lose them.
     @Published var commentDrafts: [String: String] = [:]
+    /// Categories of agents that are closed in the sidebar. The agents without one are under an empty name.
+    @Published private var closedCategories: Set<String> { didSet { defaults.set(closedCategories.sorted(), forKey: "closedCategories") } }
     @Published var sheet: Sheet?
     @Published var errorMessage: String?
     let log: Log
@@ -52,6 +55,7 @@ final class UI: ObservableObject {
     init(log: Log, defaults: UserDefaults = .standard) {
         self.log = log
         self.defaults = defaults
+        closedCategories = Set(defaults.stringArray(forKey: "closedCategories") ?? [])
         place = lastProject
     }
 
@@ -88,8 +92,17 @@ final class UI: ObservableObject {
     func show(_ agent: Agent) {
         switch agent.scope {
         case .project(let id): (projectID, search, agentID, tab) = (id, "", agent.id, .agents)
-        case .reusable: place = .reusableAgent(agent.id)
+        case .reusable:
+            isExpanded(agent.category).wrappedValue = true
+            place = .reusableAgent(agent.id)
         }
+    }
+
+    func isExpanded(_ category: String?) -> Binding<Bool> {
+        let name = category ?? ""
+        return Binding(get: { !self.closedCategories.contains(name) }, set: { open in
+            if open { self.closedCategories.remove(name) } else { self.closedCategories.insert(name) }
+        })
     }
 
     func addComment(to task: BoardTask, in store: Store) {

@@ -65,7 +65,7 @@ public struct SpecboardApp: App {
                     .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
                 Button("New Project Agent") { if let project = (try? store.get())?.project(ui.projectID) { ui.sheet = .agent(.new(in: project)) } }
                     .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(ui.projectID == nil)
-                Button("New Reusable Agent") { ui.sheet = .agent(.newReusable) }
+                Button("New Reusable Agent") { ui.sheet = .agent(.newReusable(category: nil)) }
                     .keyboardShortcut("a", modifiers: [.command, .option])
                 Button("New Project") { ui.sheet = .newProject }
                     .keyboardShortcut("n", modifiers: [.command, .option])

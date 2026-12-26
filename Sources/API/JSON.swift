@@ -32,7 +32,7 @@ extension Store {
 
     func json(_ agent: Agent, withBody: Bool = true) -> [String: Any] {
         ["id": agent.id, "type": agent.scope.isReusable ? "reusable" : "project", "projects": agent.scope.projectIDs.compactMap { project($0)?.key },
-         "projectId": agent.scope.ownProjectID ?? NSNull(), "name": agent.name, withBody ? "body" : "summary": withBody ? agent.body : agent.summary,
+         "projectId": agent.scope.ownProjectID ?? NSNull(), "category": agent.category ?? NSNull(), "name": agent.name, withBody ? "body" : "summary": withBody ? agent.body : agent.summary,
          "createdAt": timestamp(agent.created), "updatedAt": timestamp(agent.updated)]
     }
 }
@@ -61,6 +61,12 @@ struct Fields {
     func string(_ name: String) throws -> String? {
         guard let value = values[name] else { return nil }
         guard let text = value as? String else { throw StoreError.invalid("\"\(name)\" must be a string.") }
+        return text
+    }
+
+    /// Any text, even an empty one, as long as it was sent.
+    func required(_ name: String) throws -> String {
+        guard let text = try string(name) else { throw StoreError.invalid("\"\(name)\" is required.") }
         return text
     }
 
