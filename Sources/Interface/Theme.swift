@@ -124,3 +124,18 @@ extension Priority {
         }
     }
 }
+
+extension Agent.Scope {
+    var label: String { isReusable ? "Reusable" : "Project" }
+    var color: Color { isReusable ? Theme.orange : Theme.blue }
+}
+
+extension View {
+    /// For menu buttons with a text label: macOS keeps drawing the label in its old color after a change between light and dark.
+    func redrawnWithAppearance() -> some View { modifier(RedrawnWithAppearance()) }
+}
+
+private struct RedrawnWithAppearance: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    func body(content: Content) -> some View { content.id(colorScheme) }
+}

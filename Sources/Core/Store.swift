@@ -158,7 +158,7 @@ public final class Store: ObservableObject {
         let key = projects[try index(of: id, in: projects, "project")].key
         try records.deleteProject(id)
         try reload()
-        logChange("Project \(key) deleted with its tasks, specs and agents")
+        logChange("Project \(key) deleted with its tasks, specs and project agents")
     }
 }
 

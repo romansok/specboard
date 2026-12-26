@@ -9,11 +9,11 @@ func checkScreenState(in dir: URL) throws {
     let suite = "specboard-check-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = try Store(directory: dir.appendingPathComponent("screen")), ui = UI(log: .disabled, defaults: defaults)
-    ui.keepValidProject(in: store)
+    ui.keepValidPlace(in: store)
     check(ui.projectID == nil, "no project is open before there is one")
     let web = try store.addProject(name: "Web", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
     let spec = try store.addSpec(projectID: web.id, title: "Login"), task = try store.addTask(projectID: web.id, title: "a", specID: spec.id)
-    ui.keepValidProject(in: store)
+    ui.keepValidPlace(in: store)
     check(ui.projectID == web.id && UI(log: .disabled, defaults: defaults).projectID == web.id, "the open project is remembered")
 
     ui.search = "x"
@@ -50,8 +50,20 @@ func checkScreenState(in dir: URL) throws {
     title.wrappedValue = "d"
     check(title.wrappedValue == "a" && ui.errorMessage == nil && store.task(task.id) == nil, "typing in a task that was just deleted is harmless")
     try store.deleteProject(other.id)
-    ui.keepValidProject(in: store)
+    ui.keepValidPlace(in: store)
     check(ui.projectID == web.id, "deleting the open project opens another")
+
+    let agent = try store.addAgent(projectID: web.id, name: "dev"), reusable = try store.addReusableAgent(name: "reviewer"), last = try store.addProject(name: "Last", key: "LAST")
+    ui.projectID = last.id
+    ui.show(reusable)
+    check(ui.place == .reusableAgent(reusable.id) && ui.projectID == nil && UI(log: .disabled, defaults: defaults).projectID == last.id, "a reusable agent opens on its own, and the last project is remembered")
+    ui.keepValidPlace(in: store)
+    check(ui.place == .reusableAgent(reusable.id), "an open reusable agent stays open")
+    try store.deleteAgent(reusable.id)
+    ui.keepValidPlace(in: store)
+    check(ui.projectID == last.id, "deleting the open reusable agent goes back to the last project")
+    ui.show(agent)
+    check(ui.projectID == web.id && ui.tab == .agents && ui.agentID == agent.id, "opening a project agent")
 
     check(Set([UI.Sheet.newProject, .renameProject(web), .newTask(.todo, specID: nil), .importSpecs([], projectID: web.id)].map(\.id)).count == 4, "windows are told apart")
     check(DataFolder.location(environment: ["SPECBOARD_DATA_DIR": "/x"]).path == "/x" && DataFolder.location(environment: [:]).path.hasSuffix("Application Support/Specboard"), "data folder")
@@ -235,15 +247,19 @@ func checkWindows(in dir: URL) throws {
     check(pressReturn(in: taskTitle) && store.tasks.first?.title == "כפתור" && store.tasks.first?.status == .inProgress && ui.taskID == store.tasks.first?.id, "Return creates the task and opens it")
     guard let task = store.tasks.first else { return }
 
-    let newAgent = open(AgentForm(existing: nil)), agentName = field("For example: backend-developer", in: newAgent)
+    let newAgent = open(AgentForm(purpose: .new(in: project))), agentName = field("For example: backend-developer", in: newAgent)
     type("admin", in: agentName)
     check(pressReturn(in: agentName) && store.agents.isEmpty, "a name that can't be used doesn't create an agent")
     type("2", in: agentName)
     check(pressReturn(in: agentName) && store.agents.map(\.name) == ["admin2"] && ui.tab == .agents && ui.agentID == store.agents.first?.id, "Return creates the agent and opens it")
-    let renameAgent = open(AgentForm(existing: store.agents.first)), newAgentName = field("For example: backend-developer", in: renameAgent)
+    let renameAgent = open(AgentForm(purpose: .rename(store.agents[0]))), newAgentName = field("For example: backend-developer", in: renameAgent)
     wait(2, until: { newAgentName?.stringValue == "admin2" })
     type("ב", in: newAgentName)
     check(pressReturn(in: newAgentName) && store.agents.map(\.name) == ["admin2ב"], "renaming an agent")
+    let newReusable = open(AgentForm(purpose: .newReusable)), reusableName = field("For example: backend-developer", in: newReusable)
+    type("reviewer", in: reusableName)
+    check(pressReturn(in: reusableName) && store.reusableAgents.map(\.name) == ["reviewer"] && ui.place == .reusableAgent(store.reusableAgents[0].id), "Return creates a reusable agent and opens it")
+    ui.show(task)
     ui.tab = .board
 
     let main = open(RootView()), title = field("Title", in: main), labels = field("For example: design, research", in: main)
@@ -285,6 +301,16 @@ func checkWindows(in dir: URL) throws {
     edited.body = "חדש אב"
     try store.update(edited)
     check(wait(2, until: { main.layoutIfNeeded(); return body?.string == "חדש אב" }), "an outside change shows in an open spec")
+    let reviewer = store.reusableAgents[0]
+    ui.show(reviewer)
+    func instructions() -> NSTextView? { views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.accessibilityLabel() == "Agent instructions" } }
+    wait(3, until: { main.layoutIfNeeded(); return instructions()?.string == reviewer.body })
+    instructions()?.insertText("!", replacementRange: NSRange(location: 0, length: 0))
+    check(store.agent(reviewer.id)?.body == "!" + reviewer.body, "typing in an open reusable agent is saved")
+    try store.assignAgent(reviewer.id, to: project.id)
+    (ui.projectID, ui.tab, ui.agentID) = (project.id, .agents, reviewer.id)
+    check(wait(3, until: { main.layoutIfNeeded(); return instructions()?.string == "!" + reviewer.body }), "a project shows the reusable agents assigned to it")
+    try store.deleteAgent(reviewer.id)
     try store.deleteProject(project.id)
     check(wait(2, until: { main.layoutIfNeeded(); return ui.projectID == nil }) && ui.errorMessage == nil, "deleting everything that is open is harmless")
 

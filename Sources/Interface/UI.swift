@@ -3,32 +3,38 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What is on screen: the open project, tab, task, spec and agent, and any error to show.
+/// What is on screen: the open project or reusable agent, the tab, task, spec and agent in the project, and any error to show.
 @MainActor
 final class UI: ObservableObject {
+    /// What the sidebar opens.
+    enum Place: Hashable { case project(String), reusableAgent(String) }
     enum Tab: Hashable { case board, specs, agents }
     enum TaskSection: Hashable { case details, comments, log }
     enum Sheet: Identifiable {
         case newProject, renameProject(Project), newTask(Status, specID: String?), importSpecs([URL], projectID: String)
-        case newAgent, renameAgent(Agent), projectInstructions
+        case agent(AgentForm.Purpose), projectInstructions
         var id: String {
             switch self {
             case .newProject: "new-project"
             case .renameProject(let p): p.id
             case .newTask: "new-task"
             case .importSpecs: "import"
-            case .newAgent: "new-agent"
-            case .renameAgent(let agent): agent.id
+            case .agent(let purpose): purpose.id
             case .projectInstructions: "instructions"
             }
         }
     }
-    @Published var projectID: String? {
+    @Published var place: Place? {
         didSet {
-            guard projectID != oldValue else { return }
-            defaults.set(projectID, forKey: "project")
+            guard place != oldValue else { return }
+            if let projectID { defaults.set(projectID, forKey: "project") }
             taskID = nil; specID = nil; agentID = nil; search = ""
         }
+    }
+    /// The open project. Nil while a reusable agent is open.
+    var projectID: String? {
+        get { if case .project(let id) = place { id } else { nil } }
+        set { place = newValue.map(Place.project) }
     }
     @Published var tab = Tab.board
     @Published var taskID: String?
@@ -46,8 +52,10 @@ final class UI: ObservableObject {
     init(log: Log, defaults: UserDefaults = .standard) {
         self.log = log
         self.defaults = defaults
-        projectID = defaults.string(forKey: "project")
+        place = lastProject
     }
+
+    private var lastProject: Place? { defaults.string(forKey: "project").map(Place.project) }
 
     /// Makes a change the user asked for. A failure is shown instead of being swallowed.
     @discardableResult
@@ -78,7 +86,10 @@ final class UI: ObservableObject {
     }
 
     func show(_ agent: Agent) {
-        (projectID, search, agentID, tab) = (agent.projectID, "", agent.id, .agents)
+        switch agent.scope {
+        case .project(let id): (projectID, search, agentID, tab) = (id, "", agent.id, .agents)
+        case .reusable: place = .reusableAgent(agent.id)
+        }
     }
 
     func addComment(to task: BoardTask, in store: Store) {
@@ -90,9 +101,16 @@ final class UI: ObservableObject {
         if let spec = attempt({ try store.addSpec(projectID: projectID) }) { show(spec) }
     }
 
-    /// Opens the first project when the current one is gone, or none was chosen yet.
-    func keepValidProject(in store: Store) {
-        if store.project(projectID) == nil { projectID = store.projects.first?.id }
+    /// Opens the last project, or the first one, when what was open is gone or nothing was chosen yet.
+    func keepValidPlace(in store: Store) {
+        func exists(_ place: Place?) -> Bool {
+            switch place {
+            case .project(let id): store.project(id) != nil
+            case .reusableAgent(let id): store.agent(id)?.scope.isReusable == true
+            case nil: false
+            }
+        }
+        if !exists(place) { place = exists(lastProject) ? lastProject : store.projects.first.map { .project($0.id) } }
     }
 
     /// Moves a dragged task to a column, before another task or at the end. False when the drop does nothing.

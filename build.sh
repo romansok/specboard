@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<P
   <key>CFBundleExecutable</key><string>Specboard</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.9</string>
-  <key>CFBundleVersion</key><string>11</string>
+  <key>CFBundleShortVersionString</key><string>1.10</string>
+  <key>CFBundleVersion</key><string>12</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

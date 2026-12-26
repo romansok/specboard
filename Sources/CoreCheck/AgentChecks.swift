@@ -10,12 +10,12 @@ func checkAgents(in dir: URL) throws {
     var dev = try store.addAgent(projectID: web.id, name: " מפתח ", body: "## Role\n\n  secret-role \nmore")
     let qa = try store.addAgent(projectID: web.id, name: "QA")
     check(dev.name == "מפתח" && dev.summary == "secret-role" && qa.summary == "מה הסוכן עושה?" && dev.markdown == "# מפתח\n\n## Role\n\n  secret-role \nmore\n" && qa.fileName == "QA.md"
-        && Agent(id: "", projectID: "", name: "", body: "# x\n---\n", created: Date(), updated: Date()).summary == "", "agents have a name and instructions")
+        && Agent(id: "", scope: .project(""), name: "", body: "# x\n---\n", created: Date(), updated: Date()).summary == "", "agents have a name and instructions")
     check(["", "a\nb", "Admin", "ADMIN ", String(repeating: "x", count: 61)].allSatisfy { name in isInvalid(refusal { try store.addAgent(projectID: web.id, name: name) }) }
         && refusal { try store.addAgent(projectID: "x", name: "a") } == .notFound("project"), "agent names that can't be used are refused")
     if case .conflict = refusal({ try store.addAgent(projectID: web.id, name: "qa") }) {} else { check(false, "agent names are unique in a project") }
     let namesake = try store.addAgent(projectID: other.id, name: "qa")
-    check(store.agent(named: "qA", in: web.id)?.id == qa.id && store.agent(named: "qa", in: other.id)?.id == namesake.id && store.agents(in: web.id).map(\.id) == [dev.id, qa.id]
+    check(qa.isNamed("qA") && store.agents(in: other.id) == [namesake] && store.agents(in: web.id).map(\.id) == [dev.id, qa.id]
         && store.agents(in: web.id, matching: "SECRET").map(\.id) == [dev.id] && store.agents(in: web.id, matching: "q").map(\.id) == [qa.id], "agents are found by name and text, inside their project")
     var renamed = qa
     renamed.name = "מפתח"
@@ -62,6 +62,64 @@ func checkAgents(in dir: URL) throws {
     check(store.agents.map(\.id) == [namesake.id], "deleting a project deletes its agents")
 }
 
+/// The agents table as it was before there were reusable agents.
+private let oldAgents = [
+    "CREATE TABLE old (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, UNIQUE (project_id, name))",
+    "INSERT INTO old SELECT * FROM agents", "DROP TABLE agent_projects", "DROP TABLE agents", "ALTER TABLE old RENAME TO agents",
+]
+
+/// Agents that work in several projects.
+@MainActor
+func checkReusableAgents(in dir: URL) throws {
+    let folder = dir.appendingPathComponent("reusable"), store = try Store(directory: folder)
+    let web = try store.addProject(name: "Web", key: "WEB"), app = try store.addProject(name: "App", key: "APP")
+    let reviewer = try store.addReusableAgent(name: "reviewer", body: "reviews"), id = reviewer.id
+    let dev = try store.addAgent(projectID: web.id, name: "dev")
+    func isConflict(_ error: StoreError?) -> Bool { if case .conflict = error { true } else { false } }
+    func reopened() throws -> Bool { try Store(directory: folder).agents == store.agents }
+    check(try reviewer.scope == .reusable(in: []) && store.reusableAgents == [reviewer] && store.agents(in: web.id) == [dev] && reopened(), "a new reusable agent is in no project")
+
+    try store.assignAgent(id, to: web.id)
+    try store.assignAgent(id, to: app.id)
+    try store.assignAgent(id, to: web.id)
+    check(try store.agent(id)?.scope == .reusable(in: [web.id, app.id]) && store.agents(in: web.id).map(\.name) == ["dev", "reviewer"] && store.agents(in: app.id).map(\.name) == ["reviewer"]
+        && store.agents(in: web.id, matching: "reviews").map(\.id) == [id] && store.agent(id)?.updated == reviewer.updated && reopened(), "a reusable agent works in the projects it is assigned to")
+    check(isInvalid(refusal { try store.assignAgent(dev.id, to: app.id) }) && isInvalid(refusal { try store.unassignAgent(dev.id, from: web.id) }) && refusal { try store.assignAgent("x", to: app.id) } == .notFound("agent")
+        && refusal { try store.assignAgent(id, to: "x") } == .notFound("project") && store.agent(dev.id)?.scope == .project(web.id), "a project agent can't be assigned")
+
+    // Names
+    let second = try store.addReusableAgent(name: "DEV")
+    check(isConflict(refusal { try store.addAgent(projectID: web.id, name: "Reviewer") }) && isConflict(refusal { try store.addReusableAgent(name: "REVIEWER") }) && isConflict(refusal { try store.assignAgent(second.id, to: web.id) })
+        && isConflict(refusal { try store.makeAgentReusable(dev.id) }), "a name points to one agent in a project")
+    var renamed = store.agent(id)!
+    (renamed.name, renamed.scope) = ("dev", .project(app.id))
+    check(isConflict(refusal { try store.update(renamed) }) && store.agent(id)?.name == "reviewer", "a reusable agent can't take a name used in one of its projects")
+    renamed.name = "בודק"
+    try store.update(renamed)
+    check(try store.agent(id)?.name == "בודק" && store.agent(id)?.scope == .reusable(in: [web.id, app.id]) && reopened(), "editing an agent doesn't change where it works")
+    try store.deleteAgent(second.id)
+
+    // Work is kept when the agent leaves
+    let task = try store.addTask(projectID: web.id, title: "a")
+    try store.acting(as: .agent(id)) { try store.move(task.id, to: .done); try store.addComment(to: task.id, body: "x") }
+    try store.unassignAgent(id, from: web.id)
+    try store.unassignAgent(id, from: web.id)
+    check(try store.agents(in: web.id) == [dev] && store.task(task.id)?.owners == [.agent(id)] && store.comments(on: task.id).map(\.author) == ["בודק"] && reopened(), "unassigning an agent keeps what it did")
+
+    try store.acting(as: .agent(dev.id)) { try store.move(task.id, to: .todo) }
+    try store.makeAgentReusable(dev.id)
+    try store.makeAgentReusable(dev.id)
+    check(try store.agent(dev.id)?.scope == .reusable(in: [web.id]) && store.task(task.id)?.owners == [.agent(id), .agent(dev.id)] && reopened(), "a project agent can become reusable, with everything it did")
+    try store.assignAgent(dev.id, to: app.id)
+    _ = refusal { try store.atomically { try store.unassignAgent(dev.id, from: app.id); throw StoreError.notFound("x") } }
+    check(store.agent(dev.id)?.scope == .reusable(in: [web.id, app.id]), "an undone change leaves the assignments as they were")
+    try store.deleteProject(web.id)
+    check(try store.agent(dev.id)?.scope == .reusable(in: [app.id]) && reopened(), "deleting a project keeps its reusable agents")
+    try store.deleteAgent(dev.id)
+    try store.deleteAgent(id)
+    check(try store.agents(in: app.id).isEmpty && reopened(), "deleting a reusable agent removes it from every project")
+}
+
 /// Data from version 1.5 and earlier, which had no agents or comments, and from later versions with older data.
 @MainActor
 func checkUpgrade(in dir: URL) throws {
@@ -90,7 +148,7 @@ func checkUpgrade(in dir: URL) throws {
 
     do {
         let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
-        for sql in ["DROP TABLE comments", "DROP TABLE task_changes", "PRAGMA user_version = 2"] { try db.run(sql) }
+        for sql in oldAgents + ["DROP TABLE comments", "DROP TABLE task_changes", "PRAGMA user_version = 2"] { try db.run(sql) }
     }
     let from2 = try Store(directory: folder)
     try from2.addComment(to: "t", body: "x")
@@ -98,12 +156,35 @@ func checkUpgrade(in dir: URL) throws {
 
     do {
         let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
-        for sql in ["DROP TABLE task_changes", "PRAGMA user_version = 3"] { try db.run(sql) }
+        for sql in oldAgents + ["DROP TABLE task_changes", "PRAGMA user_version = 3"] { try db.run(sql) }
     }
     let from3 = try Store(directory: folder)
     check(try from3.changes(of: "t").isEmpty && from3.comments == from2.comments, "data from 1.8 opens unchanged, with an empty log")
     try from3.move("t", to: .done)
     check(try from3.changes(of: "t").map(\.field) == [.status], "older data can get a log")
+
+    try from3.acting(as: .agent(agent.id)) { try from3.addComment(to: "t", body: "y") }
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in oldAgents + ["PRAGMA user_version = 4"] { try db.run(sql) }
+    }
+    let from4 = try Store(directory: folder)
+    check(try from4.agents == from3.agents && from4.tasks == from3.tasks && from4.task("t")?.owners.contains(.agent(agent.id)) == true && from4.comments == from3.comments && from4.changes(of: "t") == from3.changes(of: "t"), "data from 1.9 opens unchanged")
+    try from4.makeAgentReusable(agent.id)
+    var renamed = from4.agent(agent.id)!
+    renamed.name = "b"
+    try from4.update(renamed)
+    check(try Store(directory: folder).comments.last?.author == "b", "links to agents still work after an upgrade")
+    try from4.deleteAgent(agent.id)
+    let after = try Store(directory: folder)
+    check(after.agents.isEmpty && after.task("t")?.owners == [.admin] && after.comments.last?.author == "b", "deleting still follows the links after an upgrade")
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in ["PRAGMA foreign_keys = OFF", "INSERT INTO agents VALUES ('x','gone','x','',1,1)"] + oldAgents + ["PRAGMA user_version = 4"] { try db.run(sql) }
+    }
+    check((try? Store(directory: folder)) == nil, "data that can't be upgraded isn't opened")
+    let kept = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+    check(try kept.run("PRAGMA user_version").first?["user_version"]?.integer == 4 && kept.run("SELECT * FROM agents").count == 1 && (try? kept.run("SELECT * FROM agent_projects")) == nil, "a failed upgrade leaves the data as it was")
 }
 
 /// Agents through the API.
@@ -143,4 +224,17 @@ func checkAgentRequests(in dir: URL) throws {
     check(stranger.status == 400 && message(stranger.json).contains("The agents are: dev, בודק") && elsewhere.status == 400 && call("GET", "tasks/WEB-1", as: "admin").status == 400
         && store.tasks(linkedTo: "").isEmpty && store.column(.todo, in: web.id).count == 2 && store.column(.todo, in: other.id).isEmpty, "API refuses agents that aren't in the project")
     check(call("GET", "projects", as: "dev").status == 200 && call("GET", "nothing", as: "ghost").status == 404 && call("DELETE", "agents/\(id)", as: "dev").status == 204 && store.agent(id) == nil, "API deletes agents")
+
+    // Reusable agents
+    let shared = call("POST", "agents", ["name": "reviewer", "body": "reviews"]), sharedID = shared.json["id"] as? String ?? "", place = "projects/OTH/agents/\(sharedID)"
+    check(shared.status == 201 && shared.json["type"] as? String == "reusable" && shared.json["projectId"] is NSNull && (shared.json["projects"] as? [String]) == [] && made.json["type"] as? String == "project" && (made.json["projects"] as? [String]) == ["WEB"]
+        && call("GET", "agents").list.count == 1 && call("GET", "agents", query: ["search": "nope"]).list.isEmpty && call("GET", "projects/OTH/agents").list.isEmpty, "API creates and lists reusable agents")
+    let early = call("POST", "projects/OTH/tasks", ["title": "x"], as: "reviewer")
+    let assigned = [call("PUT", place), call("PUT", place)]
+    check(early.status == 400 && message(early.json).contains("not assigned to this project") && assigned.allSatisfy { $0.status == 200 && ($0.json["projects"] as? [String]) == ["OTH"] }
+        && call("GET", "projects/oth/agents").list.first?["type"] as? String == "reusable" && call("POST", "projects/OTH/tasks", ["title": "x"], as: "reviewer").status == 201 && call("PATCH", "agents/\(sharedID)", ["body": "new"], as: "reviewer").status == 200, "API lets a reusable agent work where it is assigned")
+    let tester = store.agents(in: web.id)[0].id
+    check(call("PUT", "projects/OTH/agents/\(tester)").status == 400 && call("PUT", "projects/OTH/agents/x").status == 404 && call("PUT", "projects/x/agents/\(sharedID)").status == 404 && call("GET", place).status == 405 && call("PATCH", "agents/\(sharedID)", ["projects": []]).status == 400
+        && call("POST", "projects/OTH/agents", ["name": "Reviewer", "body": ""]).status == 409, "API explains mistakes about reusable agents")
+    check(call("DELETE", place).status == 204 && call("DELETE", place).status == 204 && call("GET", "projects/OTH/agents").list.isEmpty && call("GET", "agents/\(sharedID)").status == 200, "API unassigns a reusable agent without deleting it")
 }

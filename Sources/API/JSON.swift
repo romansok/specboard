@@ -31,7 +31,8 @@ extension Store {
     }
 
     func json(_ agent: Agent, withBody: Bool = true) -> [String: Any] {
-        ["id": agent.id, "projectId": agent.projectID, "name": agent.name, withBody ? "body" : "summary": withBody ? agent.body : agent.summary,
+        ["id": agent.id, "type": agent.scope.isReusable ? "reusable" : "project", "projects": agent.scope.projectIDs.compactMap { project($0)?.key },
+         "projectId": agent.scope.ownProjectID ?? NSNull(), "name": agent.name, withBody ? "body" : "summary": withBody ? agent.body : agent.summary,
          "createdAt": timestamp(agent.created), "updatedAt": timestamp(agent.updated)]
     }
 }

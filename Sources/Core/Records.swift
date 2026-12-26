@@ -3,21 +3,29 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 4
+    private static let schemaVersion = 5
 
     init(file: URL) throws {
         db = try Database(path: file.path)
+        try upgrade()
         try db.run("PRAGMA foreign_keys = ON")
+    }
+
+    /// Runs before links between tables are enforced, so a table can be replaced without deleting what is linked to it.
+    private func upgrade() throws {
         let version = try db.run("PRAGMA user_version").first?["user_version"]?.integer ?? 0
         guard version <= Self.schemaVersion else {
             throw DatabaseError(message: "This data was created by a newer version of Specboard.")
         }
         guard version < Self.schemaVersion else { return }
+        try db.run("PRAGMA foreign_keys = OFF")
         try db.transaction {
             if version < 1 { try createFirstTables() }
             if version < 2 { try createAgentTables() }
             if version < 3 { try createCommentTable() }
             if version < 4 { try createHistoryTable() }
+            if version < 5 { try addReusableAgents() }
+            guard try db.run("PRAGMA foreign_key_check").isEmpty else { throw DatabaseError(message: "The data could not be upgraded, and was left as it was.") }
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -50,7 +58,7 @@ final class Records {
         try db.run("UPDATE projects SET name=?,next_number=? WHERE id=?", [.text(project.name), .int(project.nextNumber), .text(project.id)])
     }
 
-    /// Also deletes the project's tasks, specs and agents.
+    /// Also deletes the project's tasks, specs and own agents.
     func deleteProject(_ id: String) throws { try db.run("DELETE FROM projects WHERE id=?", [.text(id)]) }
 
     // MARK: Tasks. Their table is called items, and its columns keep the names they had in the first version.
@@ -164,15 +172,19 @@ final class Records {
     // MARK: Agents
 
     func agents() throws -> [Agent] {
-        try db.run("SELECT * FROM agents ORDER BY created").map {
-            Agent(id: $0["id"]!.string, projectID: $0["project_id"]!.string, name: $0["name"]!.string,
+        let assigned = Dictionary(grouping: try db.run("SELECT * FROM agent_projects ORDER BY rowid")) { $0["agent_id"]!.string }
+        return try db.run("SELECT * FROM agents ORDER BY created, rowid").map {
+            Agent(id: $0["id"]!.string,
+                  scope: $0["project_id"]!.optionalString.map(Agent.Scope.project) ?? .reusable(in: (assigned[$0["id"]!.string] ?? []).map { $0["project_id"]!.string }),
+                  name: $0["name"]!.string,
                   body: $0["body"]!.string, created: $0["created"]!.date, updated: $0["updated"]!.date)
         }
     }
 
+    /// A reusable agent is added without its projects: `assignAgent` adds those.
     func insert(_ agent: Agent) throws {
         try db.run("INSERT INTO agents (id,project_id,name,body,created,updated) VALUES (?,?,?,?,?,?)",
-                   [.text(agent.id), .text(agent.projectID), .text(agent.name), .text(agent.body), .date(agent.created), .date(agent.updated)])
+                   [.text(agent.id), .optional(agent.scope.ownProjectID), .text(agent.name), .text(agent.body), .date(agent.created), .date(agent.updated)])
     }
 
     func update(_ agent: Agent) throws {
@@ -182,6 +194,16 @@ final class Records {
             try db.run("UPDATE \(table) SET author=? WHERE agent_id=? AND author<>?", [.text(agent.name), .text(agent.id), .text(agent.name)])
         }
     }
+
+    func assignAgent(_ id: String, to projectID: String) throws {
+        try db.run("INSERT INTO agent_projects (agent_id,project_id) VALUES (?,?)", [.text(id), .text(projectID)])
+    }
+
+    func unassignAgent(_ id: String, from projectID: String) throws {
+        try db.run("DELETE FROM agent_projects WHERE agent_id=? AND project_id=?", [.text(id), .text(projectID)])
+    }
+
+    func makeAgentReusable(_ id: String) throws { try db.run("UPDATE agents SET project_id=NULL WHERE id=?", [.text(id)]) }
 
     /// The agent also stops being an owner of tasks.
     func deleteAgent(_ id: String) throws { try db.run("DELETE FROM agents WHERE id=?", [.text(id)]) }
@@ -241,5 +263,26 @@ final class Records {
           agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, author TEXT NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT, time REAL NOT NULL)
         """)
         try db.run("CREATE INDEX changes_by_task ON task_changes (task_id)")
+    }
+
+    /// Added in the fifth version. An agent without a project is reusable. SQLite can't make a column optional, so the table is replaced.
+    private func addReusableAgents() throws {
+        try db.run("""
+        CREATE TABLE new_agents (id TEXT PRIMARY KEY,
+          project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+          UNIQUE (project_id, name))
+        """)
+        try db.run("""
+        INSERT INTO new_agents (id,project_id,name,body,created,updated)
+          SELECT id,project_id,name,body,created,updated FROM agents ORDER BY rowid
+        """)
+        try db.run("DROP TABLE agents")
+        try db.run("ALTER TABLE new_agents RENAME TO agents")
+        try db.run("CREATE UNIQUE INDEX one_reusable_name ON agents (name) WHERE project_id IS NULL")
+        try db.run("""
+        CREATE TABLE agent_projects (agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, UNIQUE (agent_id, project_id))
+        """)
     }
 }

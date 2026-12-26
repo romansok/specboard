@@ -52,9 +52,12 @@ There is no key or sign-in: any program running on this Mac can read and change 
 | `GET` | `/v1/projects/{project}/specs` | A project's specs |
 | `POST` | `/v1/projects/{project}/specs` | New spec |
 | `GET` `PATCH` `DELETE` | `/v1/specs/{spec}` | One spec |
-| `GET` | `/v1/projects/{project}/agents` | A project's agents |
-| `POST` | `/v1/projects/{project}/agents` | New agent |
-| `GET` `PATCH` `DELETE` | `/v1/agents/{agent}` | One agent |
+| `GET` | `/v1/projects/{project}/agents` | The agents that work in a project, of both types |
+| `POST` | `/v1/projects/{project}/agents` | New project agent |
+| `PUT` `DELETE` | `/v1/projects/{project}/agents/{agent}` | Assign a reusable agent to a project, or unassign it |
+| `GET` | `/v1/agents` | All reusable agents |
+| `POST` | `/v1/agents` | New reusable agent |
+| `GET` `PATCH` `DELETE` | `/v1/agents/{agent}` | One agent of either type |
 
 - `{project}` is the `id` or the key, such as `WEB`.
 - `{task}` is the `id` or the key, such as `WEB-5`.
@@ -63,7 +66,7 @@ There is no key or sign-in: any program running on this Mac can read and change 
 Common rules:
 
 - Request and response bodies are JSON in UTF-8, up to 10 MB per request.
-- `POST` returns `201` with the new record. `GET` and `PATCH` return `200` with the full record. `DELETE` returns `204` with no body.
+- `POST` returns `201` with the new record. `GET`, `PATCH` and `PUT` return `200` with the full record. `DELETE` returns `204` with no body.
 - `PATCH` changes only the fields you send. If any of them is invalid, nothing changes.
 - An unknown field or filter is refused, so a typo is never silently ignored.
 - **Deleting is permanent. There is no confirmation and no undo.**
@@ -83,7 +86,7 @@ Common rules:
 curl -X POST "$URL/projects" -d '{"name":"New website","key":"WEB"}'
 ```
 
-Deleting a project also deletes all its tasks, specs and agents.
+Deleting a project also deletes all its tasks, specs and project agents. Reusable agents are kept.
 
 ## Tasks
 
@@ -218,11 +221,16 @@ curl -X POST "$URL/projects/WEB/specs" -d '{"title":"Sign-in","body":"## Goal\nS
 
 ## Agents
 
-An agent is an AI worker in a project: a name, and Markdown instructions that say what it does and how.
+An agent is an AI worker: a name, and Markdown instructions that say what it does and how. There are two types:
+
+- `project`: made for one project, and works only there.
+- `reusable`: works in every project it is assigned to, with the same instructions. It can be in none.
 
 ```json
 {
   "id": "1F0B7C52-…",
+  "type": "project",
+  "projects": ["WEB"],
   "projectId": "4E08EEDB-…",
   "name": "backend-developer",
   "body": "## Role\nBuilds and tests the server",
@@ -233,13 +241,28 @@ An agent is an AI worker in a project: a name, and Markdown instructions that sa
 
 | Field | Values | When creating |
 |---|---|---|
-| `name` | One line, up to 60 characters. Unique in the project, ignoring capital letters. Can't be `admin` | Required |
+| `name` | One line, up to 60 characters. Can't be `admin`. No two agents that work in the same project can share a name, and no two reusable agents, ignoring capital letters | Required |
 | `body` | Markdown | Required |
 
-- **The list has a `summary` instead of `body`**: the first line of the instructions that isn't a heading. Read the full text with `GET /v1/agents/{agent}`.
-- The list is sorted from oldest to newest. Filter: `search` (looks in the name and the instructions).
+- **Lists have a `summary` instead of `body`**: the first line of the instructions that isn't a heading. Read the full text with `GET /v1/agents/{agent}`.
+- `type`, `projects` and `projectId` can't be set in a `PATCH`. `projects` lists the keys of the projects the agent works in. `projectId` is `null` for a reusable agent.
+- A project's list has its own agents first, then the reusable ones, each from oldest to newest.
+- Filter of both lists: `search` (looks in the name and the instructions).
 - `body` in a `PATCH` replaces all the instructions.
-- Deleting an agent also removes it from the owners of its tasks.
+- A change to a reusable agent applies in all its projects.
+- Deleting an agent also removes it from the owners of its tasks, and a reusable agent from all its projects.
+
+### Assigning a reusable agent
+
+```bash
+curl -X PUT "$URL/projects/WEB/agents/$AGENT"
+```
+
+- `PUT` needs no body, and returns the agent. Assigning it again changes nothing.
+- `DELETE` at the same address unassigns it. The agent itself, and what it did in the project, are kept.
+- Neither changes the agent's `updatedAt`.
+- A project agent can't be assigned (`400`). If the project already has an agent with the same name, the response is `409`.
+- A project agent can be turned into a reusable one only in the app.
 
 ### Working as an agent
 
@@ -251,7 +274,8 @@ curl -X PATCH "$URL/tasks/WEB-1" -H "X-Specboard-Agent: backend-developer" -d '{
 
 - The agent becomes an owner of a task when it changes the task's status.
 - The app's log lists the request, and any change it made, under the agent's name.
-- The agent has to belong to the project in the address. Otherwise the response is `400`, with the names of the project's agents.
+- The agent has to work in the project in the address: be one of its own agents, or be assigned to it. Otherwise the response is `400`, and says which agents work there, or that the agent is a reusable one that isn't assigned.
+- For requests that belong to no project, such as the list of projects or a reusable agent, any agent will do.
 - Encode names that aren't in English the way web addresses are encoded (UTF-8 percent-encoding).
 
 The name is not a password: any program on this Mac can use any agent's name.

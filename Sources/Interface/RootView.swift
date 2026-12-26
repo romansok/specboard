@@ -8,12 +8,12 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $ui.projectID) {
+            List(selection: $ui.place) {
                 Section("Projects") {
                     ForEach(store.projects) { project in
                         Label { Text(project.name.bidi).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(Theme.blue) }
                             .badge(store.openTaskCount(in: project.id))
-                            .tag(project.id)
+                            .tag(UI.Place.project(project.id))
                             .contextMenu {
                                 Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
                                 Button("Rename…") { ui.sheet = .renameProject(project) }
@@ -21,14 +21,24 @@ struct RootView: View {
                             }
                     }
                 }
+                Section("Reusable Agents") {
+                    ForEach(store.reusableAgents) { agent in
+                        Label { Text(agent.name.bidi).lineLimit(1) } icon: { Image(systemName: "person.fill").foregroundStyle(Theme.orange) }
+                            .tag(UI.Place.reusableAgent(agent.id))
+                    }
+                    if store.reusableAgents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.sidebar)
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
             .safeAreaInset(edge: .bottom) {
-                Button { ui.sheet = .newProject } label: { Label("New Project", systemImage: "plus") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                VStack(alignment: .leading, spacing: 8) {
+                    Button { ui.sheet = .newProject } label: { Label("New Project", systemImage: "plus") }
+                    Button { ui.sheet = .agent(.newReusable) } label: { Label("New Reusable Agent", systemImage: "plus") }
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
         } detail: {
             if let project = store.project(ui.projectID) {
@@ -43,6 +53,10 @@ struct RootView: View {
                 }
                 .background(Theme.canvas)
                 .navigationTitle(project.name.bidi)
+            } else if case .reusableAgent(let id) = ui.place, let agent = store.agent(id) {
+                AgentEditor(agent: agent).id(agent.id)
+                    .background(Theme.canvas)
+                    .navigationTitle("Reusable Agent")
             } else {
                 ContentUnavailableView {
                     Label("No project open", systemImage: "square.stack.3d.up")
@@ -56,8 +70,9 @@ struct RootView: View {
             }
         }
         .toolbarBackground(Theme.canvas, for: .windowToolbar)
-        .onAppear { ui.keepValidProject(in: store) }
-        .onChange(of: store.projects) { ui.keepValidProject(in: store) }
+        .onAppear { ui.keepValidPlace(in: store) }
+        .onChange(of: store.projects) { ui.keepValidPlace(in: store) }
+        .onChange(of: store.agents) { ui.keepValidPlace(in: store) }
         .sheet(item: $ui.sheet) { sheet in
             Group {
                 switch sheet {
@@ -65,8 +80,7 @@ struct RootView: View {
                 case .renameProject(let project): ProjectForm(existing: project)
                 case .newTask(let status, let specID): NewTaskForm(status: status, specID: specID)
                 case .importSpecs(let urls, let projectID): ImportForm(urls: urls, projectID: projectID)
-                case .newAgent: AgentForm(existing: nil)
-                case .renameAgent(let agent): AgentForm(existing: agent)
+                case .agent(let purpose): AgentForm(purpose: purpose)
                 case .projectInstructions: ProjectInstructionsView(projectKey: store.project(ui.projectID)?.key)
                 }
             }
@@ -74,7 +88,7 @@ struct RootView: View {
         .confirmationDialog("Delete the project \"\((deleting?.name ?? "").isolated)\"?", isPresented: .init(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { project in
             Button("Delete Project", role: .destructive) { ui.attempt { try store.deleteProject(project.id) } }
-        } message: { _ in Text("All of its tasks, specs and agents will be permanently deleted.") }
+        } message: { _ in Text("All of its tasks, specs and project agents will be permanently deleted. Reusable agents are kept.") }
         .alert("Something went wrong", isPresented: .init(
             get: { ui.errorMessage != nil }, set: { if !$0 { ui.errorMessage = nil } })) {
             Button("Close") {}
@@ -105,6 +119,7 @@ struct RootView: View {
                 Button { ui.chooseSpecs(for: project.id) } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Import Markdown files or a folder")
             }
+            if ui.tab == .agents { AssignAgentMenu(project: project).fixedSize() }
             newButton(project)
                 .buttonStyle(.borderedProminent).tint(Theme.action)
         }
@@ -115,7 +130,7 @@ struct RootView: View {
         switch ui.tab {
         case .board: Button { ui.sheet = .newTask(.todo, specID: nil) } label: { Label("New Task", systemImage: "plus") }
         case .specs: Button { ui.addSpec(to: project.id, in: store) } label: { Label("New Spec", systemImage: "plus") }
-        case .agents: Button { ui.sheet = .newAgent } label: { Label("New Agent", systemImage: "plus") }
+        case .agents: Button { ui.sheet = .agent(.new(in: project)) } label: { Label("New Agent", systemImage: "plus") }
         }
     }
 }

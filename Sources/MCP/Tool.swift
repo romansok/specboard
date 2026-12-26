@@ -3,7 +3,7 @@ import Foundation
 /// One thing the assistant can do: a request to the API, described well enough to call it correctly.
 struct Tool {
     enum Method: String {
-        case read = "GET", create = "POST", update = "PATCH"
+        case read = "GET", create = "POST", update = "PATCH", assign = "PUT"
         // There is no delete, on purpose: only the person using the app can delete.
     }
 

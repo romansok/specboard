@@ -4,7 +4,7 @@ Lets an AI assistant, such as Claude, work with your projects, tasks, comments, 
 
 - Specboard has to be open. If it is closed, the assistant is told to ask you to open it.
 - Changes appear in the app right away.
-- **The assistant can read, create and edit, but not delete.** Only you can delete, in the app.
+- **The assistant can read, create and edit, but not delete.** Only you can delete, or unassign a reusable agent from a project, in the app.
 - There is nothing else to install.
 
 ## Connecting
@@ -37,19 +37,24 @@ Any app that can start a local (stdio) MCP server works. Most use a settings fil
 
 ## Instructions for your project
 
-Choose **Help → CLAUDE.md Instructions…** in Specboard, copy the text, and add it to the `CLAUDE.md` file of the project you work on. It tells Claude to take every task through the board: choose its agents, ask you before creating a new one, and keep the status, specs and comments up to date. The text already has the key of the project that is open in Specboard.
+Choose **Help → CLAUDE.md Instructions…** in Specboard, copy the text, and add it to the `CLAUDE.md` file of the project you work on. It tells Claude to take every task through the board: choose its agents of either type, ask you before adding one, and keep the status, specs and comments up to date. The text already has the key of the project that is open in Specboard.
 
 ## Agents
 
-An agent is a name with Markdown instructions, kept in the project's **Agents** tab. An assistant works on tasks and specs as one of them:
+An agent is a name with Markdown instructions. There are two types:
+
+- A **project agent** works only in its project. It is kept in the project's **Agents** tab.
+- A **reusable agent** works in every project you assign it to, with the same instructions. It is listed next to the projects, and also appears in the **Agents** tab of each of its projects.
+
+An assistant works on tasks and specs as one of them:
 
 1. It finds a suitable agent with `list_agents` and reads its instructions with `get_agent`.
 2. It sends the agent's name as `actingAs` with every call.
-3. If no agent fits, it asks you whether to create one.
+3. If no agent fits, it looks for a reusable one that isn't in the project yet with `list_reusable_agents`. Then it asks you whether to assign that one or create a new agent.
 
 A task can have several agents, for example one that builds and another that tests. The assistant does each part under the name of the agent it belongs to.
 
-`actingAs` is required for creating and editing tasks and specs, for writing comments, and for editing agents. It is optional for reading, for projects, and for creating an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
+`actingAs` is required for creating and editing tasks and specs, for writing comments, and for editing agents. It is optional for reading, for projects, and for creating or assigning an agent, because the assistant may not have chosen one yet. Changes made without it are recorded as `admin`, which is you.
 
 Whoever changes a task's status becomes one of its **owners**: an agent, or `admin` when you do it in the app. A task can have several owners. The app's log lists everything an agent does under its name (**Help → Open Log File**):
 
@@ -83,10 +88,13 @@ Every tool also takes `actingAs`, described above.
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |
 | `update_spec` | Edits a spec | **`spec`**, `title`, `body`, `status`, `ifUpdatedAt` |
-| `list_agents` | Lists a project's agents, each with a one-line summary | **`project`**, `search` |
+| `list_agents` | Lists the agents that work in a project, of both types, each with a one-line summary | **`project`**, `search` |
+| `list_reusable_agents` | Lists all reusable agents, and the projects each is assigned to | `search` |
 | `get_agent` | Reads one agent with its instructions | **`agent`** |
-| `create_agent` | Adds an agent | **`project`**, **`name`**, **`body`** |
-| `update_agent` | Edits an agent | **`agent`**, `name`, `body`, `ifUpdatedAt` |
+| `create_agent` | Adds a project agent | **`project`**, **`name`**, **`body`** |
+| `create_reusable_agent` | Adds a reusable agent, assigned to no project yet | **`name`**, **`body`** |
+| `assign_agent` | Lets a reusable agent work in a project | **`project`**, **`agent`** |
+| `update_agent` | Edits an agent. A reusable one changes in all its projects | **`agent`**, `name`, `body`, `ifUpdatedAt` |
 
 - `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` and `agent` are ids.
 - `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
