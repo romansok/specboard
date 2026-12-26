@@ -8,11 +8,13 @@ extension Store {
         ["id": project.id, "key": project.key, "name": project.name]
     }
 
-    func json(_ task: BoardTask) -> [String: Any] {
-        ["id": task.id, "key": key(for: task), "projectId": task.projectID, "title": task.title, "description": task.description,
-         "status": task.status.rawValue, "priority": task.priority.apiName, "type": task.type.rawValue, "labels": task.labels,
-         "specId": task.specID ?? NSNull(), "owners": task.owners.map(name),
-         "commentCount": comments(on: task.id).count, "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
+    func json(_ task: BoardTask, withDescription: Bool = true) -> [String: Any] {
+        var json: [String: Any] = ["id": task.id, "key": key(for: task), "projectId": task.projectID, "title": task.title,
+                                   "status": task.status.rawValue, "priority": task.priority.apiName, "type": task.type.rawValue, "labels": task.labels,
+                                   "specId": task.specID ?? NSNull(), "owners": task.owners.map(name),
+                                   "commentCount": comments(on: task.id).count, "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
+        if withDescription { json["description"] = task.description }
+        return json
     }
 
     func json(_ spec: Spec, withBody: Bool = true) -> [String: Any] {
@@ -22,8 +24,12 @@ extension Store {
         return json
     }
 
-    func json(_ change: TaskChange) -> [String: Any] {
-        ["author": change.author, "field": change.field.rawValue, "from": change.old ?? NSNull(), "to": change.new ?? NSNull(), "changedAt": timestamp(change.time)]
+    func json(_ change: TaskChange, isShort: Bool = false) -> [String: Any] {
+        func value(_ text: String?) -> Any {
+            guard let text else { return NSNull() }
+            return isShort && text.count > 200 ? text.prefix(200) + "…" : text
+        }
+        return ["author": change.author, "field": change.field.rawValue, "from": value(change.old), "to": value(change.new), "changedAt": timestamp(change.time)]
     }
 
     func json(_ comment: Comment) -> [String: Any] {
@@ -36,6 +42,9 @@ extension Store {
          "createdAt": timestamp(agent.created), "updatedAt": timestamp(agent.updated)]
     }
 }
+
+/// How much of a long text a list returns.
+enum TextLength: String, CaseIterable { case short, full }
 
 /// UTC with milliseconds, such as 2026-12-24T13:26:10.224Z. Rounded, so a time reads the same after a restart.
 func timestamp(_ date: Date) -> String {

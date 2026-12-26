@@ -83,7 +83,7 @@ public struct Router {
                 "POST": { try createComment(try task(taskRef), request) },
             ])
         case .changes(let taskRef):
-            return try methods(request, ["GET": { ok(try store.changes(of: try task(taskRef).id).map(store.json)) }])
+            return try methods(request, ["GET": { try listChanges(try task(taskRef), request) }])
         case .comment(let id):
             return try methods(request, [
                 "GET": { ok(store.json(try comment(id))) },
@@ -191,7 +191,7 @@ public struct Router {
         return ok(tasks.filter { task in
             (filters["specId"] == nil || task.specID == filters["specId"])
                 && (filters["owner"].map { owner in task.owners.contains { store.name(of: $0).caseInsensitiveCompare(owner) == .orderedSame } } ?? true)
-        }.map(store.json))
+        }.map { store.json($0, withDescription: false) })
     }
 
     private func createTask(_ project: Project, _ request: Request) throws -> Response {
@@ -221,6 +221,11 @@ public struct Router {
             if status != task.status || before != nil { try store.move(task.id, to: status, before: target?.id) }
         }
         return ok(store.json(try self.task(task.id)))
+    }
+
+    private func listChanges(_ task: BoardTask, _ request: Request) throws -> Response {
+        let isShort = try filters(request, ["text"])["text"].map { try parseChoice($0, "text", \TextLength.rawValue) } == .short
+        return ok(try store.changes(of: task.id).map { store.json($0, isShort: isShort) })
     }
 
     private func createComment(_ task: BoardTask, _ request: Request) throws -> Response {

@@ -77,13 +77,13 @@ Every tool also takes `actingAs`, described above.
 | `list_projects` | Lists all projects | |
 | `create_project` | Creates a project | **`name`**, `key` |
 | `rename_project` | Changes a project's name | **`project`**, **`name`** |
-| `list_tasks` | Lists a project's tasks in board order | **`project`**, `status`, `specId`, `owner`, `search` |
-| `get_task` | Reads one task | **`task`** |
+| `list_tasks` | Lists a project's tasks in board order, without their descriptions | **`project`**, `status`, `specId`, `owner`, `search` |
+| `get_task` | Reads one task with its description | **`task`** |
 | `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specId` |
 | `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `ifUpdatedAt` |
 | `list_comments` | Reads the conversation about a task | **`task`** |
 | `add_comment` | Adds a comment to a task | **`task`**, **`body`** |
-| `list_task_changes` | Reads a task's log: who changed what, and when | **`task`** |
+| `list_task_changes` | Reads a task's log: who changed what, and when. Long values are cut to 200 characters unless `text` is `full` | **`task`**, `text` |
 | `list_specs` | Lists a project's specs, without their text | **`project`**, `status`, `search` |
 | `get_spec` | Reads one spec with its text | **`spec`** |
 | `create_spec` | Adds a spec | **`project`**, **`title`**, `body`, `status` |
@@ -99,7 +99,9 @@ Every tool also takes `actingAs`, described above.
 - `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` and `agent` are ids.
 - `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
 - `labels` is a list, such as `["ui", "login"]`. In `update_task` it replaces the whole list.
-- The fields, their values and defaults are the same as in the [API](API.md). Results are the API's JSON.
+- The fields, their values and defaults are the same as in the [API](API.md). Results are the API's JSON, without what would only fill the assistant's memory:
+  - Lists leave out long texts and ids that aren't needed. The full text comes from `get_task`, `get_spec` or `get_agent`.
+  - The answer to a change leaves out the `body` or `description`. If the assistant didn't send that text, it also leaves out `updatedAt`, so the assistant has to read the text before replacing it.
 
 ## Protecting your text
 

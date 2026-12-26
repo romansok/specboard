@@ -82,7 +82,7 @@ func checkMCP(in dir: URL) throws {
     let listed = call("list_agents", ["project": "WEB", "actingAs": "בודק 1"]).json as? [[String: Any]]
     check(listed?.first?["summary"] as? String == "checks" && object("get_agent", ["agent": agentID])["body"] as? String == "## Role\nchecks", "MCP creates and reads agents")
     let unread = call("update_agent", ["agent": agentID, "body": "x"])
-    check(unread.isError && unread.text.contains("ifUpdatedAt") && object("update_agent", ["agent": agentID, "body": "new", "ifUpdatedAt": agent["updatedAt"]!])["body"] as? String == "new", "MCP edits agents it has read")
+    check(unread.isError && unread.text.contains("ifUpdatedAt") && object("update_agent", ["agent": agentID, "body": "new", "ifUpdatedAt": agent["updatedAt"]!])["updatedAt"] != nil && store.agent(agentID)?.body == "new", "MCP edits agents it has read")
     let nameless = call("create_task", ["project": "WEB", "title": "x", "actingAs": NSNull()]), ghost = call("create_task", ["project": "WEB", "title": "x", "actingAs": "ghost"])
     check(nameless.isError && nameless.text.contains("\"actingAs\" is required") && ghost.isError && ghost.text.contains("The agents are: בודק 1") && call("list_tasks", ["project": "WEB", "actingAs": "admin"]).isError && store.tasks.isEmpty,
           "MCP work on tasks needs an agent of the project")
@@ -96,6 +96,8 @@ func checkMCP(in dir: URL) throws {
         && call("create_reusable_agent", ["name": "x", "body": "x"]).text.contains("\"category\" is required") && object("update_agent", ["agent": reusableID, "category": NSNull()])["category"] is NSNull, "MCP keeps reusable agents in categories")
     try store.deleteAgent(reusableID)
     check(Tool.all.allSatisfy { $0.arguments.filter { $0.place == .caller }.count == 1 }, "every MCP tool can be used in an agent's name")
+    let size = (try? JSONSerialization.data(withJSONObject: Tool.all.map(\.json)))?.count ?? .max
+    check(size < 18_000, "the MCP tools stay short, since an assistant may load all of them (\(size) bytes)")
 
     let spec = object("create_spec", ["project": "WEB", "title": "כניסה", "body": "א\n🚀", "status": "ready"]), specID = spec["id"] as? String ?? ""
     check(object("get_spec", ["spec": specID])["body"] as? String == "א\n🚀" && titles("list_specs", ["project": "WEB", "status": "ready", "search": "כניסה"]) == ["כניסה"]
@@ -134,6 +136,20 @@ func checkMCP(in dir: URL) throws {
     check(late.isError && late.text.contains("Read it again") && store.spec(specID)?.body == "written by the person", "MCP can't overwrite a newer edit")
     let fresh = object("get_spec", ["spec": specID])["updatedAt"]!
     check(!call("update_spec", ["spec": specID, "body": "new", "ifUpdatedAt": fresh]).isError && store.spec(specID)?.body == "new" && object("update_spec", ["spec": specID, "status": "implemented"])["status"] as? String == "implemented", "MCP edits a spec")
+
+    // Answers don't repeat what the assistant has or didn't ask for
+    let long = String(repeating: "long text ", count: 50), record = object("get_task", ["task": "WEB-2"])
+    let wrote = object("update_task", ["task": "WEB-2", "description": long, "ifUpdatedAt": record["updatedAt"]!]), again = call("update_task", ["task": "WEB-2", "description": long + "!", "ifUpdatedAt": wrote["updatedAt"]!])
+    let titled = object("update_task", ["task": "WEB-2", "title": "second"]), known = Set(titled.keys)
+    check(wrote["description"] == nil && !again.isError && titled["description"] == nil && titled["updatedAt"] == nil && known.isSuperset(of: ["key", "title", "status"]) && record["description"] as? String == "" && object("get_task", ["task": "WEB-2"])["description"] as? String == long + "!",
+          "MCP answers to changes leave out the text, and its time when the assistant didn't write it")
+    func values(_ arguments: [String: Any]) -> [String] { (call("list_task_changes", arguments).json as? [[String: Any]] ?? []).filter { $0["field"] as? String == "description" }.compactMap { $0["to"] as? String } }
+    check(values(["task": "WEB-2"]).map(\.count) == [201, 201] && values(["task": "WEB-2", "text": "full"]) == [long, long + "!"] && call("list_task_changes", ["task": "WEB-2", "text": "x"]).isError, "MCP shortens a task's log unless asked for all of it")
+    func keys(_ tool: String, _ arguments: [String: Any]) -> Set<String> { Set((call(tool, arguments).json as? [[String: Any]])?.first.map { Array($0.keys) } ?? []) }
+    let taskKeys = keys("list_tasks", ["project": "WEB"]), specKeys = keys("list_specs", ["project": "WEB"]), agentKeys = keys("list_agents", ["project": "WEB"])
+    check(taskKeys.isDisjoint(with: ["id", "projectId", "description"]) && taskKeys.isSuperset(of: ["key", "title", "status", "specId", "owners"]) && specKeys.contains("id") && specKeys.isDisjoint(with: ["projectId", "body"])
+        && agentKeys.isSuperset(of: ["id", "name", "summary", "type"]) && agentKeys.isDisjoint(with: ["projectId", "body"]) && keys("list_comments", ["task": "WEB-1"]) == ["author", "body", "createdAt"], "MCP lists have what is needed to choose, and no long texts")
+    _ = call("update_task", ["task": "WEB-2", "status": "wont_do"])
 
     // Mistakes come back as text the assistant can act on
     let mistakes: [(String, [String: Any], String)] = [

@@ -15,13 +15,13 @@ extension Tool {
         Tool(name: "rename_project", title: "Rename project", description: "Changes a project's name. Its key stays the same.",
              method: .update, path: ["projects", "{project}"], arguments: [.optionalCaller, .project, .body("name", .text("One line."), required: true)]),
 
-        Tool(name: "list_tasks", title: "List tasks", description: "Lists a project's tasks in board order, with all their fields. The filters can be combined.",
+        Tool(name: "list_tasks", title: "List tasks", description: "Lists a project's tasks in board order, without their descriptions. Use get_task to read one. The filters can be combined.",
              method: .read, path: ["projects", "{project}", "tasks"], arguments: [
                 .optionalCaller, .project, .query("status", .status), .query("specId", .text("Only tasks linked to this spec.")),
                 .query("owner", .text("Only tasks that this agent owns, by name, or admin for the user.")),
                 .query("search", .text("Looks in the key, title, description and labels.")),
-             ]),
-        Tool(name: "get_task", title: "Read task", description: "Reads one task.", method: .read, path: ["tasks", "{task}"], arguments: [.optionalCaller, .task]),
+             ], leavesOut: ["id", "projectId"]),
+        Tool(name: "get_task", title: "Read task", description: "Reads one task with its full description.", method: .read, path: ["tasks", "{task}"], arguments: [.optionalCaller, .task]),
         Tool(name: "create_task", title: "Create task", description: "Adds a task at the end of a column on the board. Link it with specId to the spec it carries out.",
              method: .create, path: ["projects", "{project}", "tasks"], arguments: [.caller, .project] + taskFields(titleRequired: true, status: "todo", priority: "medium", type: "task")),
         Tool(name: "update_task", title: "Update task", description: "Changes only the fields you send. Also moves a task between columns (status) or inside a column (before). Changing the status makes you one of the task's owners.",
@@ -31,19 +31,22 @@ extension Tool {
              ], replacedText: "description"),
 
         Tool(name: "list_comments", title: "Read comments", description: "Reads the whole conversation about a task, oldest first. Read it before you start working on a task that has comments.",
-             method: .read, path: ["tasks", "{task}", "comments"], arguments: [.optionalCaller, .task]),
+             method: .read, path: ["tasks", "{task}", "comments"], arguments: [.optionalCaller, .task], leavesOut: ["id", "taskId"]),
         Tool(name: "add_comment", title: "Add comment", description: "Adds a comment to a task, under your agent's name. Use it to report progress, ask or answer another agent, or ask the user. Comments can't be edited later.",
              method: .create, path: ["tasks", "{task}", "comments"], arguments: [
                 .caller, .task, .body("body", .text("Markdown. To address someone, start with @ and the name, such as @backend-developer, or @admin for the user."), required: true),
              ]),
 
         Tool(name: "list_task_changes", title: "Read task log", description: "Reads the history of a task, oldest first: who changed its title, description, status or other fields, from what to what, and when.",
-             method: .read, path: ["tasks", "{task}", "changes"], arguments: [.optionalCaller, .task]),
+             method: .read, path: ["tasks", "{task}", "changes"], arguments: [
+                .optionalCaller, .task,
+                .init(name: "text", place: .query, schema: .choice(["short", "full"], "short cuts each value to 200 characters. Default: short."), fallback: "short"),
+             ]),
 
         Tool(name: "list_specs", title: "List specs", description: "Lists a project's specs, newest first, without their text. Use get_spec to read one.",
              method: .read, path: ["projects", "{project}", "specs"], arguments: [
                 .optionalCaller, .project, .query("status", .specStatus), .query("search", .text("Looks in the title and the text.")),
-             ]),
+             ], leavesOut: ["projectId"]),
         Tool(name: "get_spec", title: "Read spec", description: "Reads one spec with its full Markdown text.", method: .read, path: ["specs", "{spec}"], arguments: [.optionalCaller, .spec]),
         Tool(name: "create_spec", title: "Create spec", description: "Adds a spec: a Markdown document that describes what to build. Tasks can be linked to it with specId.",
              method: .create, path: ["projects", "{project}", "specs"], arguments: [
@@ -57,9 +60,10 @@ extension Tool {
              ], replacedText: "body"),
 
         Tool(name: "list_agents", title: "List agents", description: "Lists the agents that work in a project, with a one-line summary. type is project for an agent made for this project, or reusable for one shared by several projects. Use it to choose the agent that fits the work, then read it with get_agent.",
-             method: .read, path: ["projects", "{project}", "agents"], arguments: [.optionalCaller, .project, .agentSearch]),
+             method: .read, path: ["projects", "{project}", "agents"], arguments: [.optionalCaller, .project, .agentSearch], leavesOut: ["projectId"]),
         Tool(name: "list_reusable_agents", title: "List reusable agents", description: "Lists all reusable agents with a one-line summary, their category and the projects each is assigned to. When no agent of the project fits, look here before suggesting a new one.",
-             method: .read, path: ["agents"], arguments: [.optionalCaller, .query("category", .text("Only agents in this category.")), .agentSearch]),
+             method: .read, path: ["agents"], arguments: [.optionalCaller, .query("category", .text("Only agents in this category.")), .agentSearch],
+             leavesOut: ["projectId", "type"]),
         Tool(name: "get_agent", title: "Read agent", description: "Reads one agent with its full Markdown instructions. Follow them when you work as this agent.",
              method: .read, path: ["agents", "{agent}"], arguments: [.optionalCaller, .agent]),
         Tool(name: "create_agent", title: "Create project agent", description: "Adds an agent that works only in this project. Ask the user before you create one.",
@@ -97,9 +101,10 @@ extension Tool {
 }
 
 private extension Tool.Argument {
-    private static let callerNote = "The name of the board agent you are working as. Your action is logged under this name."
-    static let caller = Self(name: "actingAs", place: .caller, schema: .text(callerNote + " If no agent of the project fits the work, look in list_reusable_agents, then ask the user whether to assign or create one."), isRequired: true)
-    static let optionalCaller = Self(name: "actingAs", place: .caller, schema: .text(callerNote + " Leave out only when you haven't chosen an agent yet."))
+    /// Sent with every tool, so it is short. The server's instructions say how to choose an agent.
+    private static let callerNote = "The name of the agent you work as."
+    static let caller = Self(name: "actingAs", place: .caller, schema: .text(callerNote), isRequired: true)
+    static let optionalCaller = Self(name: "actingAs", place: .caller, schema: .text(callerNote + " Leave out until you have chosen one."))
     static let agent = Self(name: "agent", place: .path, schema: .text("The agent's id."), isRequired: true)
     static func agentName(_ rule: String) -> Self { .body("name", .text("One line, up to 60 characters. \(rule), and not admin."), required: true) }
     static let agentSearch = Self.query("search", .text("Looks in the name, the category and the instructions."))
@@ -111,7 +116,7 @@ private extension Tool.Argument {
     static func query(_ name: String, _ schema: [String: Any]) -> Self { Self(name: name, place: .query, schema: schema) }
     static func body(_ name: String, _ schema: [String: Any], required: Bool = false) -> Self { Self(name: name, place: .body, schema: schema, isRequired: required) }
     static func ifUpdatedAt(_ field: String) -> Self {
-        .body("ifUpdatedAt", .text("The updatedAt you got when you last read the record. Required with \(field). If the record changed since then, nothing is saved: read it again and merge."))
+        .body("ifUpdatedAt", .text("The updatedAt you got when you last read or wrote this text, not one from a list. Required with \(field). If the record changed since then, nothing is saved: read it again and merge."))
     }
 }
 

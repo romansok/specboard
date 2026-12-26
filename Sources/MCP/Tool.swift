@@ -13,6 +13,8 @@ struct Tool {
         let place: Place
         let schema: [String: Any]
         var isRequired = false
+        /// Sent when the assistant leaves the argument out.
+        var fallback: String?
     }
 
     let name: String
@@ -22,6 +24,8 @@ struct Tool {
     /// Parts of the address. A part in braces is replaced by the argument with that name.
     let path: [String]
     var arguments: [Argument] = []
+    /// Fields left out of a list, because all its items share them or they are a second name for the same record.
+    var leavesOut: [String] = []
     /// A long text this tool replaces. The caller has to show it read the latest version.
     var replacedText: String?
 
@@ -38,7 +42,8 @@ struct Tool {
     }
 
     /// Runs the tool and returns the API's JSON as text.
-    func run(_ values: [String: Any], on app: AppConnection) async throws -> String {
+    func run(_ sent: [String: Any], on app: AppConnection) async throws -> String {
+        let values = sent.merging(arguments.compactMap { argument in argument.fallback.map { (argument.name, $0) } }) { given, _ in given }
         if let unknown = values.keys.sorted().first(where: { name in !arguments.contains { $0.name == name } }) {
             throw ToolError("Unknown argument \"\(unknown)\". Allowed: \(arguments.map(\.name).joined(separator: ", ")).")
         }
@@ -64,6 +69,22 @@ struct Tool {
         }
         let data = try await app.send(method.rawValue, address, query: query, body: method == .read ? nil : body,
                                       agent: try arguments.first { $0.place == .caller && values[$0.name] != nil }.map { try text($0.name) })
-        return String(decoding: data, as: UTF8.self)
+        return String(decoding: try trimmed(data, sent: sent), as: UTF8.self)
+    }
+
+    /// Everything a tool returns fills the assistant's memory, so what it already has or didn't ask for is left out.
+    private func trimmed(_ data: Data, sent: [String: Any]) throws -> Data {
+        var answer = try JSONSerialization.jsonObject(with: data)
+        if let list = answer as? [[String: Any]] {
+            answer = list.map { item in item.filter { !leavesOut.contains($0.key) } }
+        } else if method != .read, var record = answer as? [String: Any] {
+            for text in ["body", "description"] where (record[text] as? String)?.isEmpty == false {
+                record[text] = nil
+                // The time of a text it hasn't seen would let the assistant replace a newer edit without reading it.
+                if sent[text] == nil { record["updatedAt"] = nil }
+            }
+            answer = record
+        }
+        return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 }

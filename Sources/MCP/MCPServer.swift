@@ -20,6 +20,7 @@ public struct MCPServer: Sendable {
     A task can need several agents: do each part as the agent it belongs to. \
     Agents talk to each other and to the user in the comments of a task (commentCount says how many there are).
     If no agent fits, look in list_reusable_agents, then ask the user whether to assign one of those or create a new one. The user is called admin.
+    Lists and answers to changes leave out long texts. Read one in full with get_spec, get_task or get_agent.
     The user may edit at the same time, so read a record right before replacing its text.
     Write in the language the project already uses.
     Nothing can be deleted here. If something should be deleted, tell the user, who can do it in the app.

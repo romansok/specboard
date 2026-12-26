@@ -139,7 +139,7 @@ curl -X PATCH "$URL/tasks/WEB-3" -d '{"before":"WEB-2"}'
 curl -X PATCH "$URL/tasks/WEB-2" -d '{"status":"done"}'
 ```
 
-The list follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId`, `owner` (an agent's name, or `admin`), and `search` (looks in the key, title, description and labels):
+The list doesn't include `description`: read it with `GET /v1/tasks/{task}`. It follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId`, `owner` (an agent's name, or `admin`), and `search` (looks in the key, title, description and labels):
 
 ```bash
 curl -G "$URL/projects/WEB/tasks" -d status=todo --data-urlencode "search=sign-in"
@@ -187,6 +187,7 @@ Everything that was changed in a task, from oldest to newest. It is written by t
 - `field` is `created`, `title`, `description`, `status`, `priority`, `type`, `labels` or `spec`.
 - `from` and `to` are the values before and after, as text. Labels are separated by commas, and a spec is written by its title. An empty value is `""` or `null`.
 - Continuous edits by `admin` to a title, description or labels count as one change, because the app saves on every key. Each edit by an agent is listed.
+- `?text=short` cuts each `from` and `to` to 200 characters, for a log with long descriptions. Without it, they are complete.
 - Changing the order inside a column isn't listed. Comments are listed only in the conversation.
 - Changes made before version 1.9 weren't recorded.
 

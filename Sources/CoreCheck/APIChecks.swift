@@ -45,6 +45,14 @@ func checkRequests(in dir: URL) throws {
     check(titles("projects/WEB/tasks?status=todo") == ["c", "a", "b"], "API reorders")
     _ = call("PATCH", "tasks/WEB-1", ["status": "todo"])
     check(titles("projects/WEB/tasks") == ["c", "a", "b"], "setting the same status keeps the place")
+    let listed = call("GET", "projects/WEB/tasks?search=d").json as? [[String: Any]]
+    check(listed?.count == 1 && listed?.first?["title"] as? String == "a" && listed?.first?["description"] == nil && object(call("GET", "tasks/WEB-1"))["description"] as? String == "d", "the list of tasks leaves out the descriptions, but finds text in them")
+    let old = String(repeating: "x", count: 300)
+    _ = call("PATCH", "tasks/WEB-1", ["description": old]); _ = call("PATCH", "tasks/WEB-1", ["description": "d"])
+    func log(_ query: String) -> [String] { list(call("GET", "tasks/WEB-1/changes\(query)")).filter { $0["field"] as? String == "description" }.compactMap { $0["to"] as? String } }
+    _ = call("PATCH", "tasks/WEB-1", ["description": old])
+    check(log("") == log("?text=full") && log("").contains(old) && log("?text=short").contains(old.prefix(200) + "…") && call("GET", "tasks/WEB-1/changes?text=x").status == 400, "API returns the whole log, or a short one")
+    _ = call("PATCH", "tasks/WEB-1", ["description": "d"])
     let edited = object(call("PATCH", "tasks/WEB-1", ["status": "done", "title": "a2", "specId": NSNull()] as [String: Any]))
     check(edited["status"] as? String == "done" && edited["title"] as? String == "a2" && edited["specId"] is NSNull && edited["description"] as? String == "d", "API edits only what was sent")
     check(titles("projects/WEB/tasks?status=done&search=A2") == ["a2"] && titles("projects/WEB/tasks?specId=\(specID)").isEmpty, "API filters")
