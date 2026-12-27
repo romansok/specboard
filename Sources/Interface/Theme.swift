@@ -60,7 +60,7 @@ struct Pill: View {
     var body: some View {
         // On a highlighted list row the tint would be unreadable.
         let color = prominence == .increased ? Color.white : color
-        Text(text).font(.callout).foregroundStyle(color).lineLimit(1)
+        Text(text).calloutFont().foregroundStyle(color).lineLimit(1)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(color.opacity(0.13), in: Capsule())
     }
@@ -131,7 +131,7 @@ extension Agent.Scope {
 }
 
 extension View {
-    /// For menu buttons with a text label: macOS keeps drawing the label in its old color after a change between light and dark.
+    /// For menus and pickers with a text label: macOS keeps drawing the label in its old color after a change between light and dark.
     func redrawnWithAppearance() -> some View { modifier(RedrawnWithAppearance()) }
 }
 

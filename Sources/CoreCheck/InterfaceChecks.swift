@@ -318,6 +318,26 @@ func checkWindows(in dir: URL) throws {
     edited.body = "חדש אב"
     try store.update(edited)
     check(wait(2, until: { main.layoutIfNeeded(); return body?.string == "חדש אב" }), "an outside change shows in an open spec")
+
+    let saved = UserDefaults.standard.object(forKey: TextSize.key)
+    defer { UserDefaults.standard.set(saved, forKey: TextSize.key) }
+    check(TextSize.larger(than: 100) == 115 && TextSize.smaller(than: 100) == 90 && TextSize.larger(than: 200) == 200 && TextSize.smaller(than: 80) == 80 && TextSize.larger(than: 101) == 115 && TextSize.scale(0) == 0.8, "the steps of the text size")
+    func size(_ font: NSFont?) -> CGFloat { font?.pointSize ?? 0 }
+    func resize(_ percent: Int) { TextSize.current = percent; wait(0.5, until: { main.layoutIfNeeded(); return false }) }
+    resize(100)
+    let specTitle = field("Spec name", in: main)
+    main.makeFirstResponder(specTitle)
+    type("A", in: specTitle)
+    resize(200)
+    let titleEditor = specTitle?.currentEditor() as? NSTextView
+    check(size(body?.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont) == 28 && size(specTitle?.font) == 34 && body?.string == "חדש אב", "a larger text size changes the open texts")
+    check(titleEditor != nil && size(titleEditor?.font) == 34 && type("B", in: specTitle) && store.spec(spec.id)?.title == "מפרטAB", "changing the text size doesn't interrupt typing")
+    main.makeFirstResponder(body)
+    body?.insertText("!", replacementRange: NSRange(location: 6, length: 0))
+    check(size(body?.textStorage?.attribute(.font, at: 6, effectiveRange: nil) as? NSFont) == 28 && store.spec(spec.id)?.body == "חדש אב!", "new text has the chosen size")
+    resize(100)
+    check(size(body?.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont) == 14 && size(specTitle?.font) == 17, "and back to the normal size")
+
     let reviewer = store.reusableAgents[0]
     ui.show(reviewer)
     func instructions() -> NSTextView? { views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.accessibilityLabel() == "Agent instructions" } }

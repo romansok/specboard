@@ -12,7 +12,7 @@ struct AgentEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 // Not edited in place: agents work under this name, so half-typed names must not be saved.
-                BidiText(agent.name).font(.system(size: 17, weight: .bold)).lineLimit(1).textSelection(.enabled)
+                BidiText(agent.name).textFont(17, weight: .bold).lineLimit(1).textSelection(.enabled)
                 MarkdownModePicker()
                 Menu { AgentActions(agent: agent, deleting: $deleting) } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More actions")

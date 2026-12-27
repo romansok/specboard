@@ -4,6 +4,7 @@ import SwiftUI
 struct BoardView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
+    @Environment(\.textScale) private var textScale
     let project: Project
 
     var body: some View {
@@ -17,7 +18,7 @@ struct BoardView: View {
                             }
                         }
                         .padding(12)
-                        .frame(width: max(area.size.width, CGFloat(Status.allCases.count) * 200), height: area.size.height)
+                        .frame(width: max(area.size.width, CGFloat(Status.allCases.count) * 200 * textScale), height: area.size.height)
                     }
                     // The details take room from the board, which could hide the task they belong to.
                     .onChange(of: area.size.width) { showOpenTask(scroller) }
@@ -27,7 +28,7 @@ struct BoardView: View {
             }
             if let task = store.task(ui.taskID) {
                 Divider()
-                TaskDetail(task: task).id(task.id).frame(width: 330)
+                TaskDetail(task: task).id(task.id).paneWidth(330)
             }
         }
     }
@@ -50,7 +51,7 @@ private struct ColumnView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Circle().fill(status == .inProgress ? Theme.brightOrange : status.color).frame(width: 9, height: 9)
-                Text(status.label).font(.headline).lineLimit(1).fixedSize()
+                Text(status.label).textFont(13, weight: .bold).lineLimit(1).fixedSize()
                 Pill(text: "\(tasks.count)", color: status.color).monospacedDigit().fixedSize()
                 Spacer()
                 Button { ui.sheet = .newTask(status, specID: nil) } label: { Image(systemName: "plus") }
@@ -118,7 +119,7 @@ private struct CardView: View {
             }
             if !task.owners.isEmpty {
                 Label { Text(store.ownerNames(of: task)).lineLimit(1) } icon: { Image(systemName: "person") }
-                    .font(.callout).foregroundStyle(.secondary)
+                    .calloutFont().foregroundStyle(.secondary)
                     .help("Owners: \(store.ownerNames(of: task))")
             }
             // In a narrow column the priority gets its own line instead of being cut.
@@ -126,7 +127,7 @@ private struct CardView: View {
                 HStack(spacing: 6) { reference; Spacer(minLength: 0); priority }
                 VStack(alignment: .leading, spacing: 4) { reference; priority }
             }
-            .font(.callout)
+            .calloutFont()
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,34 +206,34 @@ private struct TaskDetail: View {
 
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Spec").font(.callout).foregroundStyle(.secondary)
+            Text("Spec").calloutFont().foregroundStyle(.secondary)
             HStack {
                 Picker("Spec", selection: field(\.specID)) {
                     Text("None").tag(String?.none)
                     ForEach(store.specs(in: task.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
                 }
-                .labelsHidden()
+                .labelsHidden().redrawnWithAppearance()
                 if let spec = store.spec(task.specID) {
-                    Button("Open") { ui.show(spec) }
+                    Button("Open") { ui.show(spec) }.buttonFont()
                 }
             }
         }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Owners").font(.callout).foregroundStyle(.secondary)
+            Text("Owners").calloutFont().foregroundStyle(.secondary)
             Text(task.owners.isEmpty ? "None yet. Whoever changes the status becomes an owner." : store.ownerNames(of: task))
                 .foregroundStyle(task.owners.isEmpty ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Labels, separated by commas").font(.callout).foregroundStyle(.secondary)
+            Text("Labels, separated by commas").calloutFont().foregroundStyle(.secondary)
             LabelsField(labels: field(\.labels)).boxed()
         }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Description").font(.callout).foregroundStyle(.secondary)
+            Text("Description").calloutFont().foregroundStyle(.secondary)
             BidiEditor(text: field(\.description), label: "Description").boxedEditor()
         }
         Text("Updated \(task.updated.formatted(.dateTime.day().month().year().hour().minute()))")
-            .font(.callout).foregroundStyle(.secondary)
+            .calloutFont().foregroundStyle(.secondary)
     }
 }
 

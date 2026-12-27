@@ -71,7 +71,7 @@ enum MarkdownLayout {
         var rows: [(block: Block, rtl: Bool)] = Markdown.parse(source).flatMap(splitByDirection).map { block in
             let text: String
             switch block {
-            case .code: return (block, false)
+            case .code, .diagram: return (block, false)
             case .rule: return (block, previous)
             case .heading(_, let t), .paragraph(let t), .quote(let t): text = t
             case .bullet(_, _, let t), .check(_, _, let t, _): text = t
@@ -108,6 +108,18 @@ extension String {
     }
 }
 
+struct CodeBlock: View {
+    let text: String
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Text(text.codeBidi).textFont(13, design: .monospaced).padding(12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.column, in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 private struct BlockView: View {
     let block: Block
     let onToggle: ((Int) -> Void)?
@@ -115,7 +127,7 @@ private struct BlockView: View {
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            inline(text).font(.system(size: [24, 19, 16, 14, 14, 14][level - 1], weight: .bold))
+            inline(text).textFont([24, 19, 16, 14, 14, 14][level - 1], weight: .bold)
                 .foregroundStyle(level <= 2 ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.primary)).padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
@@ -139,11 +151,9 @@ private struct BlockView: View {
             }
             .padding(.leading, CGFloat(indent) * 20)
         case .code(let text):
-            ScrollView(.horizontal) {
-                Text(text.codeBidi).font(.system(size: 13, design: .monospaced)).padding(12)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.column, in: RoundedRectangle(cornerRadius: 6))
+            CodeBlock(text: text)
+        case .diagram(let source):
+            DiagramView(source: source)
         case .quote(let text):
             inline(text).foregroundStyle(.secondary).padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.brightOrange).frame(width: 3) }

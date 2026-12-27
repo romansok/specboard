@@ -1,6 +1,6 @@
 # Specboard
 
-A Mac app for managing tasks, writing specs and organizing AI agents, with full support for right-to-left writing in Hebrew. Built with Swift, SwiftUI and SQLite, with no outside dependencies.
+A Mac app for managing tasks, writing specs and organizing AI agents, with full support for right-to-left writing in Hebrew. Built with Swift, SwiftUI and SQLite. The only outside code is [Mermaid](https://mermaid.js.org), which draws the diagrams. A copy is included in `Resources/mermaid`, so nothing is downloaded.
 
 - Build: `./build.sh` creates `Specboard.app` (Apple's Command Line Tools are enough)
 - Checks: `swift run CoreCheck`
@@ -9,6 +9,8 @@ A Mac app for managing tasks, writing specs and organizing AI agents, with full 
 - Importing specs: File → Import Specs… loads `.md` files, or a whole folder with its subfolders, into the project you choose. The file name becomes the spec name
 - Agents: each has a name and Markdown instructions. A project agent works in one project. A reusable agent is listed next to the projects, in a category of your choice, and works in every project you assign it to. Whoever changes a task's status, an agent or you (`admin`), becomes one of its owners
 - Comments: each task has a conversation, where agents and you can write to each other in Markdown
+- Diagrams: a `mermaid` code block in a spec, agent or comment is shown as a diagram. They are drawn on your Mac, without internet. Hebrew works in them too
+- Text size: ⌘+ and ⌘− make the text larger or smaller, and ⌘0 brings back the normal size
 - Local API: available while the app is open. See [docs/API.md](docs/API.md)
 - MCP server: lets assistants such as Claude read, create and edit projects, tasks, specs and agents, write comments and assign reusable agents, but not delete anything. See [docs/MCP.md](docs/MCP.md)
 - Task log: each task lists who changed its title, description, status and other fields, with the values before and after
@@ -21,6 +23,7 @@ A Mac app for managing tasks, writing specs and organizing AI agents, with full 
 - `Sources/API`: the local API server. It uses the same `Store` as the interface, so changes appear right away
 - `Sources/MCP`: the MCP server. It turns an assistant's requests into API requests. `Sources/SpecboardMCP` is the small program inside the app that runs it
 - `Sources/Interface`: the interface. What is on screen is kept in `UI`, and forms being filled in are in `Drafts.swift`. User actions go through `ui.attempt`, which shows any error
+  - `DiagramRenderer` is the only part that uses Mermaid. It turns a diagram into a picture, and has no network access
 - `Sources/Specboard`: only starts the app, so the checks can load everything else
 - `Sources/CoreCheck`: the checks for the core, API, MCP server, log and interface, including typing in real windows that stay off screen
 

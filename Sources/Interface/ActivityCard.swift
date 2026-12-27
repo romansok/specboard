@@ -25,6 +25,6 @@ struct ActivityCard<Content: View>: View {
             Spacer(minLength: 4)
             Text(time.formatted(.dateTime.day().month().hour().minute())).foregroundStyle(.secondary).fixedSize()
         }
-        .font(.callout)
+        .calloutFont()
     }
 }

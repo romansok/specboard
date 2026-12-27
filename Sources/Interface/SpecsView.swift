@@ -19,8 +19,8 @@ struct SpecsView: View {
             } description: {
                 Text("A new spec starts from a template: goal, requirements, plan and success criteria.")
             } actions: {
-                Button("New Spec") { ui.addSpec(to: project.id, in: store) }.buttonStyle(.borderedProminent).tint(Theme.action)
-                Button("Import Specs…") { ui.chooseSpecs(for: project.id) }
+                Button("New Spec") { ui.addSpec(to: project.id, in: store) }.buttonFont().buttonStyle(.borderedProminent).tint(Theme.action)
+                Button("Import Specs…") { ui.chooseSpecs(for: project.id) }.buttonFont()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -30,6 +30,7 @@ struct SpecsView: View {
 private struct SpecEditor: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
+    @Environment(\.textScale) private var textScale
     @ViewState private var confirming = false
     let spec: Spec
 
@@ -44,7 +45,7 @@ private struct SpecEditor: View {
                 Picker("Status", selection: field(\.status)) {
                     ForEach(SpecStatus.allCases) { Text($0.label).tag($0) }
                 }
-                .labelsHidden().fixedSize()
+                .labelsHidden().fixedSize().redrawnWithAppearance()
                 MarkdownModePicker()
                 Menu {
                     MarkdownExportButtons(document: spec, logName: "Spec \(spec.id)")
@@ -68,14 +69,14 @@ private struct SpecEditor: View {
         let tasks = store.tasks(linkedTo: spec.id), progress = TaskProgress(of: tasks)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Linked tasks").font(.headline)
+                Text("Linked tasks").textFont(13, weight: .bold)
                 if progress.total > 0 {
                     Text("\(progress.done) of \(progress.total) done").foregroundStyle(.secondary)
                     ProgressView(value: Double(progress.done), total: Double(progress.total))
                         .frame(width: 120).accessibilityHidden(true)
                 }
                 Spacer()
-                Button { ui.sheet = .newTask(.todo, specID: spec.id) } label: { Label("Add Task", systemImage: "plus") }
+                Button { ui.sheet = .newTask(.todo, specID: spec.id) } label: { Label("Add Task", systemImage: "plus") }.buttonFont()
             }
             if !tasks.isEmpty {
                 ScrollView {
@@ -95,7 +96,7 @@ private struct SpecEditor: View {
                         }
                     }
                 }
-                .frame(height: min(CGFloat(tasks.count) * 22, 110))
+                .frame(height: min(CGFloat(tasks.count) * 22, 110) * textScale)
             }
         }
         .padding(12)

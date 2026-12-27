@@ -25,6 +25,7 @@ try MainActor.assumeIsolated {
     try checkServerFailures(in: dir)
     try checkMCP(in: dir)
     checkMarkdown()
+    checkDiagrams()
     try checkScreenState(in: dir)
     try checkDrafts(in: dir)
     checkDirections()

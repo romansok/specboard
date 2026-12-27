@@ -54,7 +54,7 @@ private struct ChangeCard: View {
 
     private func text(_ title: String, _ value: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout.bold()).foregroundStyle(.secondary)
+            Text(title).textFont(12, weight: .bold).foregroundStyle(.secondary)
             MarkdownBlocks(source: change.shown(value), onToggle: nil)
         }
     }

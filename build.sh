@@ -12,6 +12,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 APP="$TMP/Specboard.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj"
 cp "$BIN/Specboard" "$BIN/specboard-mcp" "$APP/Contents/MacOS/"
+ditto Resources/mermaid "$APP/Contents/Resources/mermaid"
 swift scripts/icon.swift "$TMP/AppIcon.iconset"
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 echo '"CFBundleDisplayName" = "Specboard";' > "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
@@ -24,8 +25,8 @@ cat > "$APP/Contents/Info.plist" <<P
   <key>CFBundleExecutable</key><string>Specboard</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.14</string>
-  <key>CFBundleVersion</key><string>16</string>
+  <key>CFBundleShortVersionString</key><string>1.15</string>
+  <key>CFBundleVersion</key><string>17</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

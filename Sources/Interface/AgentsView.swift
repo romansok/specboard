@@ -23,7 +23,7 @@ struct AgentsView: View {
             } description: {
                 Text("An agent is an AI worker with a name and Markdown instructions. A project agent works only here. A reusable agent can work in several projects.")
             } actions: {
-                Button("New Agent") { ui.sheet = .agent(.new(in: project)) }.buttonStyle(.borderedProminent).tint(Theme.action)
+                Button("New Agent") { ui.sheet = .agent(.new(in: project)) }.buttonFont().buttonStyle(.borderedProminent).tint(Theme.action)
                 AssignAgentMenu(project: project).fixedSize()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -33,10 +33,10 @@ struct AgentsView: View {
     private func row(_ agent: Agent) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             BidiText(agent.name).lineLimit(2)
-            BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            BidiText(agent.summary).calloutFont().foregroundStyle(.secondary).lineLimit(2)
             HStack(spacing: 6) {
                 Pill(text: agent.scope.label, color: agent.scope.color)
-                if let category = agent.category { Text(category.bidi).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                if let category = agent.category { Text(category.bidi).calloutFont().foregroundStyle(.secondary).lineLimit(1) }
             }
         }
     }

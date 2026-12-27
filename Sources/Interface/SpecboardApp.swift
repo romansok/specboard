@@ -85,6 +85,8 @@ public struct SpecboardApp: App {
                 Button("Specs") { ui.tab = .specs }.keyboardShortcut("2").disabled(ui.projectID == nil)
                 Button("Agents") { ui.tab = .agents }.keyboardShortcut("3").disabled(ui.projectID == nil)
                 Divider()
+                TextSizeButtons()
+                Divider()
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.label).tag($0) }
                 }

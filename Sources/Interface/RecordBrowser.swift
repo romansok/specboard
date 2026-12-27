@@ -18,10 +18,10 @@ struct RecordBrowser<Record: Identifiable, Row: View, Editor: View>: View where 
         let selected = selected
         HStack(spacing: 0) {
             List(matching, selection: Binding(get: { selected?.id }, set: { if let id = $0 { chosenID = id } })) { record in
-                VStack(alignment: .leading, spacing: 3) { row(record) }.padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 3) { Group { row(record) }.listFont() }.padding(.vertical, 4)
             }
             .scrollContentBackground(.hidden)
-            .frame(width: 210)
+            .paneWidth(210)
             .overlay { if matching.isEmpty { Text("No results").foregroundStyle(.secondary) } }
             Divider()
             if let selected {

@@ -7,6 +7,8 @@ public enum Block: Equatable {
     case bullet(indent: Int, marker: String, text: String)
     case check(indent: Int, done: Bool, text: String, line: Int)
     case code(String)
+    /// The code of a Mermaid diagram.
+    case diagram(String)
     case quote(String)
     case table([[String]])
     case rule
@@ -157,13 +159,15 @@ private struct BlockParser {
 
     private mutating func readCode() {
         var code: [String] = []
+        let language = trimmed(next).drop { $0 == "`" }.trimmingCharacters(in: .whitespaces).lowercased()
         next += 1
         while next < lines.count, !isFence(trimmed(next)) {
             code.append(lines[next])
             next += 1
         }
         next += 1
-        add(.code(code.joined(separator: "\n")))
+        let text = code.joined(separator: "\n")
+        add(language == "mermaid" ? .diagram(text) : .code(text))
     }
 
     private mutating func readTable() {

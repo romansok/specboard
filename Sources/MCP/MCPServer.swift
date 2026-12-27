@@ -23,6 +23,7 @@ public struct MCPServer: Sendable {
     Lists and answers to changes leave out long texts. Read one in full with get_spec, get_task or get_agent.
     To change part of a text, send edits to update_spec, update_task or update_agent instead of the whole text.
     The user may edit at the same time, so read a record right before replacing its whole text.
+    Texts are Markdown. A ```mermaid block in a spec, agent or comment is shown as a diagram.
     Write in the language the project already uses.
     Nothing can be deleted here. If something should be deleted, tell the user, who can do it in the app.
     """

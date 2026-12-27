@@ -24,9 +24,10 @@ struct CommentsView: View {
             }
             BidiEditor(text: draft, label: "New comment").frame(height: 84).boxedEditor()
             HStack {
-                Text("As \(Actor.adminName)").font(.callout).foregroundStyle(.secondary)
+                Text("As \(Actor.adminName)").calloutFont().foregroundStyle(.secondary)
                 Spacer()
                 Button("Comment") { ui.addComment(to: task, in: store) }
+                    .buttonFont()
                     .buttonStyle(.borderedProminent).tint(Theme.action)
                     .keyboardShortcut(.return).help("Command-Return")
                     .disabled(draft.wrappedValue.allSatisfy(\.isWhitespace))

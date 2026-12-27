@@ -52,6 +52,7 @@ struct BidiEditor: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.setAccessibilityLabel(label)
         view.string = text
+        context.coordinator.scale = context.environment.textScale
         context.coordinator.style(view)
 
         let scroll = NSScrollView()
@@ -63,12 +64,17 @@ struct BidiEditor: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        guard let view = scroll.documentView as? NSTextView, view.string != text, !view.hasMarkedText() else { return }
-        view.replaceChangedPart(with: text)
+        guard let view = scroll.documentView as? NSTextView, !view.hasMarkedText() else { return }
+        if context.coordinator.scale != context.environment.textScale {
+            context.coordinator.scale = context.environment.textScale
+            context.coordinator.style(view)
+        }
+        if view.string != text { view.replaceChangedPart(with: text) }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: BidiEditor
+        var scale: CGFloat = 1
         init(_ parent: BidiEditor) { self.parent = parent }
 
         func textDidChange(_ notification: Notification) {
@@ -101,8 +107,8 @@ struct BidiEditor: NSViewRepresentable {
             paragraph.lineSpacing = 4
             let hashes = line.prefix { $0 == "#" }.count
             let heading = !code && (1...6).contains(hashes) && line.dropFirst(hashes).first == " "
-            let font: NSFont = code ? .monospacedSystemFont(ofSize: 13, weight: .regular)
-                : heading ? .boldSystemFont(ofSize: [20, 17, 15, 14, 14, 14][hashes - 1]) : .systemFont(ofSize: 14)
+            let font: NSFont = code ? .monospacedSystemFont(ofSize: 13 * scale, weight: .regular)
+                : heading ? .boldSystemFont(ofSize: [20, 17, 15, 14, 14, 14][hashes - 1] * scale) : .systemFont(ofSize: 14 * scale)
             return [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
         }
 
@@ -157,7 +163,7 @@ struct BidiField: NSViewRepresentable {
         field.cell?.isScrollable = false
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
-        field.font = font
+        field.font = scaledFont(context)
         field.autofocus = autofocus
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return field
@@ -167,7 +173,13 @@ struct BidiField: NSViewRepresentable {
         context.coordinator.parent = self
         let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
         if field.stringValue != text, !composing { field.stringValue = text }
+        let font = scaledFont(context)
+        if field.font != font, !composing { field.font = font }
         field.applyDirection()
+    }
+
+    private func scaledFont(_ context: Context) -> NSFont {
+        NSFont(descriptor: font.fontDescriptor, size: font.pointSize * context.environment.textScale) ?? font
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView field: Field, context: Context) -> CGSize? {

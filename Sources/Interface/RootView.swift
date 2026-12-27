@@ -7,22 +7,26 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar()
+            Sidebar().followsTextSize()
         } detail: {
             if let project = store.project(ui.projectID) {
                 VStack(spacing: 0) {
                     header(project)
                     Divider()
-                    switch ui.tab {
-                    case .board: BoardView(project: project)
-                    case .specs: SpecsView(project: project)
-                    case .agents: AgentsView(project: project)
+                    Group {
+                        switch ui.tab {
+                        case .board: BoardView(project: project)
+                        case .specs: SpecsView(project: project)
+                        case .agents: AgentsView(project: project)
+                        }
                     }
+                    .followsTextSize()
                 }
                 .background(Theme.canvas)
                 .navigationTitle(project.name.bidi)
             } else if case .reusableAgent(let id) = ui.place, let agent = store.agent(id) {
                 AgentEditor(agent: agent).id(agent.id)
+                    .followsTextSize()
                     .background(Theme.canvas)
                     .navigationTitle("Reusable Agent")
             } else {
@@ -37,6 +41,7 @@ struct RootView: View {
                 .background(Theme.canvas)
             }
         }
+        .background { ZoomInWithoutShift() }
         .toolbarBackground(Theme.canvas, for: .windowToolbar)
         .onAppear { ui.keepValidPlace(in: store) }
         .onChange(of: store.projects) { ui.keepValidPlace(in: store) }
@@ -202,11 +207,11 @@ struct Choice<T: Identifiable & Hashable>: View {
     let label: (T) -> String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
+            Text(title).calloutFont().foregroundStyle(.secondary)
             Picker(title, selection: $selection) {
                 ForEach(options) { Text(label($0)).tag($0) }
             }
-            .labelsHidden()
+            .labelsHidden().redrawnWithAppearance()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
