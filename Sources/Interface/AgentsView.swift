@@ -4,18 +4,18 @@ import SwiftUI
 struct AgentsView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
+    @ViewState private var deleting: Agent?
     let project: Project
 
     var body: some View {
+        content.confirmDeletion(of: $deleting)
+    }
+
+    @ViewBuilder private var content: some View {
         let agents = store.agents(in: project.id)
         if !agents.isEmpty {
             RecordBrowser(all: agents, matching: store.agents(in: project.id, matching: ui.search), chosenID: $ui.agentID, prompt: "Choose an agent from the list") { agent in
-                BidiText(agent.name).lineLimit(2)
-                BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                HStack(spacing: 6) {
-                    Pill(text: agent.scope.label, color: agent.scope.color)
-                    if let category = agent.category { Text(category.bidi).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
-                }
+                row(agent).contextMenu { AgentActions(agent: agent, deleting: $deleting) }
             } editor: { AgentEditor(agent: $0) }
         } else {
             ContentUnavailableView {
@@ -27,6 +27,17 @@ struct AgentsView: View {
                 AssignAgentMenu(project: project).fixedSize()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func row(_ agent: Agent) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            BidiText(agent.name).lineLimit(2)
+            BidiText(agent.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            HStack(spacing: 6) {
+                Pill(text: agent.scope.label, color: agent.scope.color)
+                if let category = agent.category { Text(category.bidi).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+            }
         }
     }
 }

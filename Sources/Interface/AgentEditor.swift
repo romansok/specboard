@@ -5,7 +5,7 @@ import SwiftUI
 struct AgentEditor: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
-    @ViewState private var confirming = false
+    @ViewState private var deleting: Agent?
     let agent: Agent
 
     var body: some View {
@@ -14,14 +14,7 @@ struct AgentEditor: View {
                 // Not edited in place: agents work under this name, so half-typed names must not be saved.
                 BidiText(agent.name).font(.system(size: 17, weight: .bold)).lineLimit(1).textSelection(.enabled)
                 MarkdownModePicker()
-                Menu {
-                    Button("Rename…") { ui.sheet = .agent(.rename(agent)) }
-                    if !agent.scope.isReusable { Button("Make Reusable") { ui.attempt { try store.makeAgentReusable(agent.id) } } }
-                    Divider()
-                    MarkdownExportButtons(document: agent, logName: "Agent \"\(agent.name)\"")
-                    Divider()
-                    Button("Delete…", role: .destructive) { confirming = true }
-                } label: { Image(systemName: "ellipsis.circle") }
+                Menu { AgentActions(agent: agent, deleting: $deleting) } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More actions")
             }
             .padding(12)
@@ -32,9 +25,7 @@ struct AgentEditor: View {
             }
             MarkdownPane(text: ui.field(\.body, of: agent, current: { store.agent(agent.id) }, save: store.update), label: "Agent instructions")
         }
-        .confirmationDialog("Delete the agent \"\(agent.name.isolated)\"?", isPresented: $confirming) {
-            Button("Delete Agent", role: .destructive) { ui.attempt { try store.deleteAgent(agent.id) } }
-        } message: { Text("You can't undo this. The agent will also be removed from \(agent.scope.isReusable ? "all its projects and " : "")the owners of its tasks.") }
+        .confirmDeletion(of: $deleting)
     }
 }
 

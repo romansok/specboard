@@ -327,7 +327,35 @@ func checkWindows(in dir: URL) throws {
     try store.assignAgent(reviewer.id, to: project.id)
     (ui.projectID, ui.tab, ui.agentID) = (project.id, .agents, reviewer.id)
     check(wait(3, until: { main.layoutIfNeeded(); return instructions()?.string == "!" + reviewer.body }), "a project shows the reusable agents assigned to it")
-    try store.deleteAgent(reviewer.id)
+
+    /// Opens the menu of a row by right-clicking its far end, chooses an item if asked to, and returns the titles of all items.
+    func rightClick(row: Int, inTable index: Int, choose title: String? = nil) -> [String] {
+        let tables = views(NSTableView.self, in: main.contentView).sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        guard tables.indices.contains(index), tables[index].numberOfRows > row else { return ["no row, tables: \(tables.map(\.numberOfRows))"] }
+        let table = tables[index], frame = table.rect(ofRow: row), point = table.convert(NSPoint(x: frame.maxX - 24, y: frame.midY), to: nil)
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: main.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return [] }
+        var view = main.contentView?.hitTest(main.contentView!.superview!.convert(point, from: nil)), menu: NSMenu?
+        while let place = view, menu == nil { menu = place.menu(for: event); view = place.superview }
+        guard let menu else { return ["no menu"] }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        let titles = menu.items.map(\.title)
+        if let title, let item = titles.firstIndex(of: title) { menu.performActionForItem(at: item) }
+        return titles
+    }
+    func confirm(_ title: String) -> Bool {
+        var button: NSButton?
+        wait(3, until: { button = views(NSButton.self, in: main.attachedSheet?.contentView).first { $0.title == title }; return button != nil })
+        button?.performClick(nil)
+        return button != nil
+    }
+    let own = try store.addAgent(projectID: project.id, name: "own"), ownRow = store.agents(in: project.id).firstIndex { $0.id == own.id }!
+    wait(3, until: { main.layoutIfNeeded(); return rightClick(row: ownRow, inTable: 1).contains("Make Reusable") })
+    let offered = rightClick(row: ownRow, inTable: 1, choose: "Delete…"), kept = confirm("Cancel") && wait(3, until: { main.attachedSheet == nil }) && store.agent(own.id) != nil
+    _ = rightClick(row: ownRow, inTable: 1, choose: "Delete…")
+    check(offered.contains("Delete…") && kept && confirm("Delete Agent") && wait(3, until: { store.agent(own.id) == nil && main.attachedSheet == nil }), "right-clicking a project agent deletes it, after a confirmation")
+    // Projects, the project, Reusable Agents, the category, the agent
+    let shared = rightClick(row: 4, inTable: 0, choose: "Delete…")
+    check(shared.contains("Category") && confirm("Delete Agent") && wait(3, until: { store.agent(reviewer.id) == nil }) && !store.agents(in: project.id).contains { $0.id == reviewer.id }, "right-clicking a reusable agent deletes it from all its projects")
     try store.deleteProject(project.id)
     check(wait(2, until: { main.layoutIfNeeded(); return ui.projectID == nil }) && ui.errorMessage == nil, "deleting everything that is open is harmless")
 

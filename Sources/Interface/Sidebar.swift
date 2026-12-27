@@ -6,6 +6,7 @@ struct Sidebar: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
     @ViewState private var deleting: Project?
+    @ViewState private var deletingAgent: Agent?
     @ViewState private var removing: AgentCategory?
 
     var body: some View {
@@ -40,6 +41,7 @@ struct Sidebar: View {
             get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { category in
             Button("Remove Category") { ui.attempt { try store.setCategory(nil, of: category.agents.map(\.id)) } }
         } message: { _ in Text("Its agents are kept, without a category.") }
+        .confirmDeletion(of: $deletingAgent)
     }
 
     private func row(_ project: Project) -> some View {
@@ -56,10 +58,7 @@ struct Sidebar: View {
     private func row(_ agent: Agent) -> some View {
         Label { Text(agent.name.bidi).lineLimit(1) } icon: { Image(systemName: "person.fill").foregroundStyle(Theme.orange) }
             .tag(UI.Place.reusableAgent(agent.id))
-            .contextMenu {
-                Button("Rename…") { ui.sheet = .agent(.rename(agent)) }
-                Menu("Category") { CategoryChoices(agent: agent) }
-            }
+            .contextMenu { AgentActions(agent: agent, deleting: $deletingAgent) }
     }
 
     /// Not a `DisclosureGroup`: in a sidebar those leave old rows on screen when agents move, and push the projects aside.
