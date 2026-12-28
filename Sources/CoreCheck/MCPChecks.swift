@@ -102,15 +102,15 @@ func checkMCP(in dir: URL) throws {
     let spec = object("create_spec", ["project": "WEB", "title": "כניסה", "body": "א\n🚀", "status": "ready"]), specID = spec["id"] as? String ?? ""
     check(object("get_spec", ["spec": specID])["body"] as? String == "א\n🚀" && titles("list_specs", ["project": "WEB", "status": "ready", "search": "כניסה"]) == ["כניסה"]
         && titles("list_specs", ["project": "WEB", "status": "draft"]).isEmpty, "MCP creates and reads specs")
-    let task = object("create_task", ["project": "WEB", "title": "a+b & c", "description": "d", "priority": "high", "type": "bug", "labels": ["x"], "specId": specID])
+    let task = object("create_task", ["project": "WEB", "title": "a+b & c", "description": "d", "priority": "high", "type": "bug", "labels": ["x"], "specIds": [specID]])
     _ = call("create_task", ["project": "WEB", "title": "second"])
-    check(task["key"] as? String == "WEB-1" && task["priority"] as? String == "high" && object("get_task", ["task": "web-1"])["specId"] as? String == specID
+    check(task["key"] as? String == "WEB-1" && task["priority"] as? String == "high" && object("get_task", ["task": "web-1"])["specIds"] as? [String] == [specID]
         && titles("list_tasks", ["project": "WEB", "search": "a+b & c", "specId": specID, "status": "todo"]) == ["a+b & c"], "MCP creates, reads and finds tasks")
     _ = call("update_task", ["task": "WEB-2", "before": "WEB-1"])
     let ordered = titles("list_tasks", ["project": "WEB"])
     _ = call("update_task", ["task": "WEB-2", "before": NSNull()])
-    let moved = object("update_task", ["task": "WEB-1", "status": "done", "specId": NSNull(), "labels": [String]()])
-    check(ordered == ["second", "a+b & c"] && moved["status"] as? String == "done" && moved["specId"] is NSNull && store.column(.done, in: store.projects[0].id).count == 1, "MCP moves and edits tasks")
+    let moved = object("update_task", ["task": "WEB-1", "status": "done", "specIds": [String](), "labels": [String]()])
+    check(ordered == ["second", "a+b & c"] && moved["status"] as? String == "done" && (moved["specIds"] as? [String]) == [] && store.column(.done, in: store.projects[0].id).count == 1, "MCP moves and edits tasks")
 
     let offered = Tool.all.filter { ["list_tasks", "create_task", "update_task"].contains($0.name) }.map { tool in tool.arguments.first { $0.name == "status" }?.schema["enum"] as? [String] }
     check(offered == Array(repeating: ["backlog", "todo", "in_progress", "done", "wont_do"], count: 3) && object("update_task", ["task": "WEB-2", "status": "wont_do", "labels": ["later", "ui"]])["labels"] as? [String] == ["later", "ui"]
@@ -153,7 +153,7 @@ func checkMCP(in dir: URL) throws {
     check(values(["task": "WEB-2"]).map(\.count) == [201, 201] && values(["task": "WEB-2", "text": "full"]) == [long, long + "!"] && call("list_task_changes", ["task": "WEB-2", "text": "x"]).isError, "MCP shortens a task's log unless asked for all of it")
     func keys(_ tool: String, _ arguments: [String: Any]) -> Set<String> { Set((call(tool, arguments).json as? [[String: Any]])?.first.map { Array($0.keys) } ?? []) }
     let taskKeys = keys("list_tasks", ["project": "WEB"]), specKeys = keys("list_specs", ["project": "WEB"]), agentKeys = keys("list_agents", ["project": "WEB"])
-    check(taskKeys.isDisjoint(with: ["id", "projectId", "description"]) && taskKeys.isSuperset(of: ["key", "title", "status", "specId", "owners"]) && specKeys.contains("id") && specKeys.isDisjoint(with: ["projectId", "body"])
+    check(taskKeys.isDisjoint(with: ["id", "projectId", "description", "specId"]) && taskKeys.isSuperset(of: ["key", "title", "status", "specIds", "owners"]) && specKeys.contains("id") && specKeys.isDisjoint(with: ["projectId", "body"])
         && agentKeys.isSuperset(of: ["id", "name", "summary", "type"]) && agentKeys.isDisjoint(with: ["projectId", "body"]) && keys("list_comments", ["task": "WEB-1"]) == ["author", "body", "createdAt"], "MCP lists have what is needed to choose, and no long texts")
     _ = call("update_task", ["task": "WEB-2", "status": "wont_do"])
 

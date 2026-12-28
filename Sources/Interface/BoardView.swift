@@ -8,27 +8,36 @@ struct BoardView: View {
     let project: Project
 
     var body: some View {
-        HStack(spacing: 0) {
-            GeometryReader { area in
-                ScrollViewReader { scroller in
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(Status.allCases) {
-                                ColumnView(status: $0, tasks: store.column($0, in: project.id, matching: ui.search)).id($0)
-                            }
-                        }
-                        .padding(12)
-                        .frame(width: max(area.size.width, CGFloat(Status.allCases.count) * 200 * textScale), height: area.size.height)
-                    }
-                    // The details take room from the board, which could hide the task they belong to.
-                    .onChange(of: area.size.width) { showOpenTask(scroller) }
-                    .onChange(of: ui.taskID, initial: true) { showOpenTask(scroller) }
-                    .onChange(of: store.task(ui.taskID)?.status) { showOpenTask(scroller) }
+        let task = store.task(ui.taskID)
+        GeometryReader { area in
+            HStack(spacing: 0) {
+                if task == nil || !ui.isTaskFull { board }
+                if let task {
+                    let width = TaskPane.shown(ui.taskWidth, textScale: textScale, in: area.size.width)
+                    if !ui.isTaskFull { TaskPaneEdge(total: area.size.width) }
+                    TaskDetail(task: task, isWide: (ui.isTaskFull ? area.size.width : width) >= 600 * textScale).id(task.id)
+                        .frame(width: ui.isTaskFull ? area.size.width : width)
                 }
             }
-            if let task = store.task(ui.taskID) {
-                Divider()
-                TaskDetail(task: task).id(task.id).paneWidth(330)
+        }
+    }
+
+    private var board: some View {
+        GeometryReader { area in
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(Status.allCases) {
+                            ColumnView(status: $0, tasks: store.column($0, in: project.id, matching: ui.search)).id($0)
+                        }
+                    }
+                    .padding(12)
+                    .frame(width: max(area.size.width, CGFloat(Status.allCases.count) * 200 * textScale), height: area.size.height)
+                }
+                // The details take room from the board, which could hide the task they belong to.
+                .onChange(of: area.size.width) { showOpenTask(scroller) }
+                .onChange(of: ui.taskID, initial: true) { showOpenTask(scroller) }
+                .onChange(of: store.task(ui.taskID)?.status) { showOpenTask(scroller) }
             }
         }
     }
@@ -92,7 +101,7 @@ private struct CardView: View {
             Image(systemName: task.type.icon).foregroundStyle(task.type.color).help(task.type.label)
                 .accessibilityLabel(task.type.label)
             Text(store.key(for: task)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-            if task.specID != nil { Image(systemName: "doc.text").foregroundStyle(.secondary).help("Linked to a spec") }
+            if !task.specIDs.isEmpty { Image(systemName: "doc.text").foregroundStyle(.secondary).help(task.specIDs.count == 1 ? "Linked to a spec" : "Linked to \(task.specIDs.count) specs") }
             let comments = store.comments(on: task.id).count
             if comments > 0 {
                 HStack(spacing: 2) { Image(systemName: "text.bubble"); Text("\(comments)").monospacedDigit().fixedSize() }
@@ -162,7 +171,10 @@ private struct CardView: View {
 private struct TaskDetail: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var ui: UI
+    @Environment(\.textScale) private var textScale
     let task: BoardTask
+    /// There is room for two texts side by side.
+    let isWide: Bool
     @ViewState private var confirming = false
 
     private func field<T>(_ path: WritableKeyPath<BoardTask, T>) -> Binding<T> {
@@ -176,6 +188,11 @@ private struct TaskDetail: View {
                 Spacer()
                 Button { confirming = true } label: { Image(systemName: "trash") }
                     .buttonStyle(.borderless).help("Delete Task").accessibilityLabel("Delete Task")
+                let sizeAction = ui.isTaskFull ? "Show Board" : "Fill Window"
+                Button { ui.isTaskFull.toggle() } label: {
+                    Image(systemName: ui.isTaskFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(.borderless).help(sizeAction).accessibilityLabel(sizeAction)
                 Button { ui.taskID = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).help("Close").accessibilityLabel("Close")
             }
@@ -206,16 +223,23 @@ private struct TaskDetail: View {
 
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Spec").calloutFont().foregroundStyle(.secondary)
             HStack {
-                Picker("Spec", selection: field(\.specID)) {
-                    Text("None").tag(String?.none)
-                    ForEach(store.specs(in: task.projectID)) { Text($0.title.bidi).tag(Optional($0.id)) }
+                Text("Specs").calloutFont().foregroundStyle(.secondary)
+                Spacer()
+                Menu("Link") {
+                    let specs = store.specs(in: task.projectID)
+                    ForEach(specs) { Toggle($0.title.bidi, isOn: isLinked(to: $0)) }
+                    if specs.isEmpty { Text("There are no specs yet") }
                 }
-                .labelsHidden().redrawnWithAppearance()
-                if let spec = store.spec(task.specID) {
-                    Button("Open") { ui.show(spec) }.buttonFont()
+                .redrawnWithAppearance().fixedSize()
+            }
+            if task.specIDs.isEmpty {
+                Text("None").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) { ForEach(task.specIDs.compactMap(store.spec), content: linkedSpec) }
                 }
+                .frame(height: min(CGFloat(task.specIDs.count) * 22, 88) * textScale)
             }
         }
         VStack(alignment: .leading, spacing: 4) {
@@ -229,11 +253,39 @@ private struct TaskDetail: View {
             LabelsField(labels: field(\.labels)).boxed()
         }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Description").calloutFont().foregroundStyle(.secondary)
-            BidiEditor(text: field(\.description), label: "Description").boxedEditor()
+            HStack {
+                Text("Description").calloutFont().foregroundStyle(.secondary)
+                Spacer()
+                MarkdownModePicker(place: .task)
+            }
+            MarkdownPane(text: field(\.description), label: "Description", place: .task, isStacked: !isWide)
+                .clipShape(RoundedRectangle(cornerRadius: 7)).boxedEditor()
         }
         Text("Updated \(task.updated.formatted(.dateTime.day().month().year().hour().minute()))")
             .calloutFont().foregroundStyle(.secondary)
+    }
+
+    private func isLinked(to spec: Spec) -> Binding<Bool> {
+        let links = field(\.specIDs)
+        return Binding(get: { links.wrappedValue.contains(spec.id) }, set: { linked in
+            links.wrappedValue = links.wrappedValue.filter { $0 != spec.id } + (linked ? [spec.id] : [])
+        })
+    }
+
+    private func linkedSpec(_ spec: Spec) -> some View {
+        HStack {
+            Button { ui.show(spec) } label: {
+                HStack {
+                    Image(systemName: "doc.text").foregroundStyle(.secondary)
+                    Text(spec.title.bidi).lineLimit(1)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Open Spec")
+            Button { isLinked(to: spec).wrappedValue = false } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help("Unlink Spec").accessibilityLabel("Unlink \(spec.title.isolated)")
+        }
     }
 }
 

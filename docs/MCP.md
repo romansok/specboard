@@ -79,7 +79,7 @@ Every tool also takes `actingAs`, described above.
 | `rename_project` | Changes a project's name | **`project`**, **`name`** |
 | `list_tasks` | Lists a project's tasks in board order, without their descriptions | **`project`**, `status`, `specId`, `owner`, `search` |
 | `get_task` | Reads one task with its description | **`task`** |
-| `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specId` |
+| `create_task` | Adds a task | **`project`**, **`title`**, `description`, `status`, `priority`, `type`, `labels`, `specIds` |
 | `update_task` | Edits or moves a task | **`task`**, the fields of `create_task` except `project`, `before`, `edits`, `ifUpdatedAt` |
 | `list_comments` | Reads the conversation about a task | **`task`** |
 | `add_comment` | Adds a comment to a task | **`task`**, **`body`** |
@@ -99,6 +99,7 @@ Every tool also takes `actingAs`, described above.
 - `project` is a key such as `WEB`, or an id. `task` is a key such as `WEB-5`, or an id. `spec` and `agent` are ids.
 - `status` of a task is `backlog`, `todo`, `in_progress`, `done` or `wont_do`. Use `wont_do` for a task that was dropped, since tasks can't be deleted here.
 - `labels` is a list, such as `["ui", "login"]`. In `update_task` it replaces the whole list.
+- `specIds` is a list of the specs a task carries out, and works the same way. The `specId` filter of `list_tasks` finds the tasks linked to one spec.
 - The fields, their values and defaults are the same as in the [API](API.md). Results are the API's JSON, without what would only fill the assistant's memory:
   - Lists leave out long texts and ids that aren't needed. The full text comes from `get_task`, `get_spec` or `get_agent`.
   - The answer to a change leaves out the `body` or `description`. If the assistant didn't send that text, it also leaves out `updatedAt`, so the assistant has to read the text before replacing it.

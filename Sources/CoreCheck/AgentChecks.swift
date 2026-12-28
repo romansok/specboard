@@ -62,8 +62,14 @@ func checkAgents(in dir: URL) throws {
     check(store.agents.map(\.id) == [namesake.id], "deleting a project deletes its agents")
 }
 
+/// The link to a spec as it was when a task could have only one.
+private let oldLinks = [
+    "ALTER TABLE items ADD COLUMN spec_id TEXT REFERENCES specs(id) ON DELETE SET NULL",
+    "UPDATE items SET spec_id=(SELECT spec_id FROM task_specs WHERE task_id=items.id)", "DROP TABLE task_specs",
+]
+
 /// The agents table as it was before there were reusable agents.
-private let oldAgents = [
+private let oldAgents = oldLinks + [
     "CREATE TABLE old (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, UNIQUE (project_id, name))",
     "INSERT INTO old SELECT id,project_id,name,body,created,updated FROM agents", "DROP TABLE agent_projects", "DROP TABLE agents", "ALTER TABLE old RENAME TO agents",
 ]
@@ -174,7 +180,7 @@ func checkUpgrade(in dir: URL) throws {
     }
     for _ in 1...2 {
         let store = try Store(directory: folder), task = store.task("t")
-        check(store.projects.map(\.name) == ["אתר"] && store.spec("s")?.body == "גוף" && task?.title == "כפתור" && task?.labels == ["ui", "x"] && task?.specID == "s" && task?.status == .done
+        check(store.projects.map(\.name) == ["אתר"] && store.spec("s")?.body == "גוף" && task?.title == "כפתור" && task?.labels == ["ui", "x"] && task?.specIDs == ["s"] && task?.status == .done
             && task?.updated == Date(timeIntervalSince1970: 2.5) && task?.owners == [], "older data opens unchanged")
     }
     let store = try Store(directory: folder), agent = try store.addAgent(projectID: "p", name: "a")
@@ -208,12 +214,22 @@ func checkUpgrade(in dir: URL) throws {
     try from4.makeAgentReusable(agent.id)
     do {
         let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
-        for sql in ["ALTER TABLE agents DROP COLUMN category", "PRAGMA user_version = 5"] { try db.run(sql) }
+        for sql in oldLinks + ["ALTER TABLE agents DROP COLUMN category", "PRAGMA user_version = 5"] { try db.run(sql) }
     }
     let from5 = try Store(directory: folder)
     check(from5.agents == from4.agents && from5.tasks == from4.tasks && from5.comments == from4.comments, "data from 1.10 opens unchanged, without categories")
     try from5.setCategory("x", of: [agent.id])
     check(try Store(directory: folder).agent(agent.id)?.category == "x", "older reusable agents can get a category")
+    do {
+        let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)
+        for sql in oldLinks + ["PRAGMA user_version = 6"] { try db.run(sql) }
+    }
+    let from6 = try Store(directory: folder), added = try from6.addSpec(projectID: "p", title: "x")
+    var linked = from6.task("t")!
+    let before = linked.specIDs
+    linked.specIDs.append(added.id)
+    try from6.update(linked)
+    check(try before == ["s"] && Store(directory: folder).task("t")?.specIDs == ["s", added.id], "data from 1.15 keeps its links, and its tasks can get more specs")
     var renamed = from4.agent(agent.id)!
     renamed.name = "b"
     try from4.update(renamed)

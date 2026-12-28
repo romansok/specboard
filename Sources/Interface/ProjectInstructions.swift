@@ -14,7 +14,7 @@ enum ProjectInstructions {
 
         1. **Find the spec.** Look for one that covers the request: `list_specs`, then `get_spec`. If there is none, write it with `create_spec`, as a `draft`: the goal, requirements that can be checked, what is out of scope, the plan and the success criteria.
         2. **Get it approved.** Ask the user about anything that is open instead of guessing, and ask them to review the spec. Set it to `ready` only after they approve. **Don't write code for a `draft`.**
-        3. **Break it into tasks.** Small ones, each linked to the spec with `specId`. Together they cover every requirement.
+        3. **Break it into tasks.** Small ones, each linked to its spec, or to several, with `specIds`. Together they cover every requirement.
         4. **Build it,** task by task, as described below.
         5. **Check it against the spec.** Tick a requirement in the spec, with `edits` in `update_spec`, only after you checked that it works. Set the spec to `implemented` when all of them are ticked and its tasks are closed.
 

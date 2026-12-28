@@ -20,9 +20,9 @@ extension Tool {
                 .optionalCaller, .project, .query("status", .status), .query("specId", .text("Only tasks linked to this spec.")),
                 .query("owner", .text("Only tasks that this agent owns, by name, or admin for the user.")),
                 .query("search", .text("Looks in the key, title, description and labels.")),
-             ], leavesOut: ["id", "projectId"]),
+             ], leavesOut: ["id", "projectId", "specId"]),
         Tool(name: "get_task", title: "Read task", description: "Reads one task with its full description.", method: .read, path: ["tasks", "{task}"], arguments: [.optionalCaller, .task]),
-        Tool(name: "create_task", title: "Create task", description: "Adds a task at the end of a column on the board. Link it with specId to the spec it carries out.",
+        Tool(name: "create_task", title: "Create task", description: "Adds a task at the end of a column on the board. Link it with specIds to the specs it carries out.",
              method: .create, path: ["projects", "{project}", "tasks"], arguments: [.caller, .project] + taskFields(titleRequired: true, status: "todo", priority: "medium", type: "task")),
         Tool(name: "update_task", title: "Update task", description: "Changes only the fields you send. Also moves a task between columns (status) or inside a column (before). Changing the status makes you one of the task's owners.",
              method: .update, path: ["tasks", "{task}"], arguments: [.caller, .task] + taskFields(titleRequired: false) + [
@@ -48,7 +48,7 @@ extension Tool {
                 .optionalCaller, .project, .query("status", .specStatus), .query("search", .text("Looks in the title and the text.")),
              ], leavesOut: ["projectId"]),
         Tool(name: "get_spec", title: "Read spec", description: "Reads one spec with its full Markdown text.", method: .read, path: ["specs", "{spec}"], arguments: [.optionalCaller, .spec]),
-        Tool(name: "create_spec", title: "Create spec", description: "Adds a spec: a Markdown document that describes what to build. Tasks can be linked to it with specId.",
+        Tool(name: "create_spec", title: "Create spec", description: "Adds a spec: a Markdown document that describes what to build. Tasks can be linked to it with specIds.",
              method: .create, path: ["projects", "{project}", "specs"], arguments: [
                 .caller, .project, .body("title", .text("One line."), required: true),
                 .body("body", .text("Markdown. The title is separate, so don't repeat it as a heading. If left out, the spec starts from a template.")),
@@ -90,12 +90,12 @@ extension Tool {
         func note(_ value: String?) -> String { value.map { "Default: \($0)." } ?? "" }
         return [
             .body("title", .text("One line."), required: titleRequired),
-            .body("description", .text(titleRequired ? "Free text." : "Free text. Replaces the whole description.")),
+            .body("description", .text(titleRequired ? "Markdown." : "Markdown. Replaces the whole description.")),
             .body("status", .choice(Status.allCases.map(\.rawValue), "The column. wont_do is for tasks that were dropped. \(note(status))")),
             .body("priority", .choice(Priority.allCases.map(\.apiName), note(priority))),
             .body("type", .choice(TaskType.allCases.map(\.rawValue), note(type))),
             .body("labels", ["type": "array", "items": ["type": "string"], "description": "Without commas.\(titleRequired ? "" : " Replaces the whole list.")"]),
-            .body("specId", ["type": ["string", "null"], "description": "The id of a spec in the same project.\(titleRequired ? "" : " null removes the link.")"]),
+            .body("specIds", ["type": "array", "items": ["type": "string"], "description": "The ids of specs in the same project.\(titleRequired ? "" : " Replaces the whole list, so include the ones to keep.")"]),
         ]
     }
 }

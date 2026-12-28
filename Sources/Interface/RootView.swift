@@ -179,7 +179,7 @@ struct NewTaskForm: View {
     private func submit() {
         guard !trimmed.isEmpty else { return }
         if let id = ui.projectID, let task = ui.attempt({
-            try store.addTask(projectID: id, title: trimmed, status: status, priority: priority, type: type, specID: specID)
+            try store.addTask(projectID: id, title: trimmed, status: status, priority: priority, type: type, specIDs: specID.map { [$0] } ?? [])
         }), ui.tab == .board { ui.show(task) }
         dismiss()
     }

@@ -34,7 +34,7 @@ func checkTaskLog(in dir: URL) throws {
     try edit(as: agent) { ($0.title, $0.description) = ("one", "1") }
     try edit(as: agent) { $0.title = "two" }
     try edit(as: agent) { $0.title = "three" }
-    try edit(as: agent) { ($0.priority, $0.type, $0.labels, $0.specID) = (.urgent, .bug, ["ui", "x"], spec.id) }
+    try edit(as: agent) { ($0.priority, $0.type, $0.labels, $0.specIDs) = (.urgent, .bug, ["ui", "x"], [spec.id]) }
     try store.acting(as: agent) { try store.move(id, to: .inProgress) }
     try store.move(id, to: .inProgress)
     try store.move(id, to: .done)
@@ -66,6 +66,13 @@ func checkTaskLog(in dir: URL) throws {
     let json = get(["tasks", "WEB-1", "changes"]).json as? [[String: Any]] ?? []
     check(json.count == (try history(store).count) && json[0]["field"] as? String == "created" && json[0]["from"] is NSNull && json[8]["field"] as? String == "type" && json[8]["to"] as? String == "bug"
         && Set(json[0].keys) == ["author", "field", "from", "to", "changedAt"] && get(["tasks", "WEB-9", "changes"]).status == 404 && get(["tasks", "WEB-1", "changes"], "POST").status == 405, "API reads a task's log")
+
+    let one = try store.addSpec(projectID: web.id, title: "One"), two = try store.addSpec(projectID: web.id, title: "Two")
+    let start = try history(store).count
+    try edit { $0.specIDs = [one.id, two.id, one.id] }
+    check(store.task(id)?.specIDs == [one.id, two.id] && store.tasks(linkedTo: two.id).map(\.id) == [id], "a task can be linked to several specs, once to each")
+    try edit { $0.specIDs = [two.id] }
+    check(try history(store).dropFirst(start) == ["admin spec: - > One", "admin spec: - > Two", "admin spec: One > -"] && Store(directory: folder).task(id)?.specIDs == [two.id], "each spec that is linked or unlinked is in a task's log")
 
     try store.deleteTask(id)
     let db = try Database(path: folder.appendingPathComponent("specboard.sqlite").path)

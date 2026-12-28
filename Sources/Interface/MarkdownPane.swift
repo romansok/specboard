@@ -3,15 +3,24 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// How a Markdown text is shown. One choice for specs and agents, kept between launches.
+/// How a Markdown text is shown. The choice is kept between launches.
 enum MarkdownMode: String {
     case write, split, read
-    /// Where the choice is saved. The name is from before there were agents.
-    static let key = "specMode"
+
+    /// Specs and agents share one choice. Tasks have their own, since there is less room for their text.
+    enum Place {
+        case document, task
+        /// The name for documents is from before there were agents.
+        var key: String { self == .task ? "taskMode" : "specMode" }
+        var normal: MarkdownMode { self == .task ? .write : .split }
+        var saved: AppStorage<MarkdownMode> { AppStorage(wrappedValue: normal, key) }
+    }
 }
 
 struct MarkdownModePicker: View {
-    @AppStorage(MarkdownMode.key) private var mode = MarkdownMode.split
+    @AppStorage private var mode: MarkdownMode
+
+    init(place: MarkdownMode.Place = .document) { _mode = place.saved }
 
     var body: some View {
         Picker("View", selection: $mode) {
@@ -25,12 +34,19 @@ struct MarkdownModePicker: View {
 
 /// Edits and shows a Markdown text, side by side or one at a time.
 struct MarkdownPane: View {
-    @AppStorage(MarkdownMode.key) private var mode = MarkdownMode.split
-    @Binding var text: String
-    let label: String
+    @AppStorage private var mode: MarkdownMode
+    @Binding private var text: String
+    private let label: String
+    private let isStacked: Bool
+
+    /// Stacked puts the two texts one above the other, for a narrow place.
+    init(text: Binding<String>, label: String, place: MarkdownMode.Place = .document, isStacked: Bool = false) {
+        (_mode, _text, self.label, self.isStacked) = (place.saved, text, label, isStacked)
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = isStacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             if mode != .read { BidiEditor(text: $text, label: label).frame(maxWidth: .infinity) }
             if mode == .split { Divider() }
             if mode != .write {

@@ -12,7 +12,7 @@ func checkScreenState(in dir: URL) throws {
     ui.keepValidPlace(in: store)
     check(ui.projectID == nil, "no project is open before there is one")
     let web = try store.addProject(name: "Web", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
-    let spec = try store.addSpec(projectID: web.id, title: "Login"), task = try store.addTask(projectID: web.id, title: "a", specID: spec.id)
+    let spec = try store.addSpec(projectID: web.id, title: "Login"), task = try store.addTask(projectID: web.id, title: "a", specIDs: [spec.id])
     ui.keepValidPlace(in: store)
     check(ui.projectID == web.id && UI(log: .disabled, defaults: defaults).projectID == web.id, "the open project is remembered")
 
@@ -52,6 +52,13 @@ func checkScreenState(in dir: URL) throws {
     try store.deleteProject(other.id)
     ui.keepValidPlace(in: store)
     check(ui.projectID == web.id, "deleting the open project opens another")
+
+    (ui.taskID, ui.isTaskFull, ui.taskWidth) = (second.id, true, 500)
+    let reopened = UI(log: .disabled, defaults: defaults)
+    ui.taskID = nil
+    check(!ui.isTaskFull && reopened.taskWidth == 500 && !reopened.isTaskFull, "closing a task that fills the window brings back the board, and its width is remembered")
+    check(TaskPane.shown(330, textScale: 1, in: 1000) == 330 && TaskPane.shown(330, textScale: 2, in: 1000) == 462 && TaskPane.shown(900, textScale: 1, in: 1000) == 760 && TaskPane.shown(900, textScale: 1, in: 300) == 280
+        && TaskPane.shown(TaskPane.chosen(500, textScale: 1.3, in: 1000), textScale: 1.3, in: 1000) == 500, "an open task leaves room for the board")
 
     let agent = try store.addAgent(projectID: web.id, name: "dev"), reusable = try store.addReusableAgent(name: "reviewer"), last = try store.addProject(name: "Last", key: "LAST")
     ui.projectID = last.id
@@ -289,6 +296,25 @@ func checkWindows(in dir: URL) throws {
     (outside.title, outside.labels) = ("English", ["api"])
     try store.update(outside)
     check(wait(2, until: { main.layoutIfNeeded(); return title?.stringValue == "English" && labels?.stringValue == "api" }) && side(title) == .left, "an outside change shows in an open task")
+
+    let savedMode = UserDefaults.standard.object(forKey: MarkdownMode.Place.task.key)
+    defer { UserDefaults.standard.set(savedMode, forKey: MarkdownMode.Place.task.key) }
+    func descriptionEditor() -> NSTextView? { views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.accessibilityLabel() == "Description" } }
+    func show(_ mode: MarkdownMode) { UserDefaults.standard.set(mode.rawValue, forKey: MarkdownMode.Place.task.key) }
+    show(.read)
+    let hidden = wait(3, until: { main.layoutIfNeeded(); return descriptionEditor() == nil })
+    show(.write)
+    check(hidden && wait(3, until: { main.layoutIfNeeded(); return descriptionEditor() != nil }), "a task's description can be read or written")
+    func paneWidth() -> CGFloat { title.map { $0.convert($0.bounds, to: nil).width } ?? 0 }
+    ui.taskWidth = 330
+    wait(0.3, until: { main.layoutIfNeeded(); return false })
+    let narrow = paneWidth()
+    ui.taskWidth = 450
+    let widened = wait(3, until: { main.layoutIfNeeded(); return abs(paneWidth() - narrow - 120) < 1 })
+    ui.isTaskFull = true
+    let filled = wait(3, until: { main.layoutIfNeeded(); return paneWidth() > 800 })
+    ui.isTaskFull = false
+    check(widened && filled && wait(3, until: { main.layoutIfNeeded(); return abs(paneWidth() - narrow - 120) < 1 }) && title?.window === main, "an open task changes its width, fills the window and goes back")
 
     ui.taskSection = .comments
     func composer() -> NSTextView? { views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.accessibilityLabel() == "New comment" } }

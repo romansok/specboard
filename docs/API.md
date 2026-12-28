@@ -101,6 +101,7 @@ Deleting a project also deletes all its tasks, specs and project agents. Reusabl
   "priority": "high",
   "type": "feature",
   "labels": ["ui"],
+  "specIds": ["9C4965C0-…"],
   "specId": "9C4965C0-…",
   "owners": ["backend-developer", "admin"],
   "commentCount": 2,
@@ -112,12 +113,13 @@ Deleting a project also deletes all its tasks, specs and project agents. Reusabl
 | Field | Values | Default when creating |
 |---|---|---|
 | `title` | One line, not empty | Required |
-| `description` | Free text | Empty |
+| `description` | Markdown | Empty |
 | `status` | `backlog`, `todo`, `in_progress`, `done`, `wont_do` (dropped, shown as Won't Do) | `todo` |
 | `priority` | `low`, `medium`, `high`, `urgent` | `medium` |
 | `type` | `task`, `feature`, `bug`, `research` | `task` |
 | `labels` | List of strings without commas. Replaces the whole list | `[]` |
-| `specId` | The `id` of a spec in the same project, or `null` to remove the link | `null` |
+| `specIds` | List of the `id`s of specs in the same project. Replaces the whole list | `[]` |
+| `specId` | For programs written before a task could have several specs. Reads the first spec, or `null`. Writing it replaces all the links with this one, and `null` removes them all. Can't be sent together with `specIds` | `null` |
 
 `owners` lists everyone who changed the task's status, by name, in the order they first did. Creating, editing and reordering a task don't count. It can't be set directly: see [Working as an agent](#working-as-an-agent).
 
@@ -140,7 +142,7 @@ curl -X PATCH "$URL/tasks/WEB-3" -d '{"before":"WEB-2"}'
 curl -X PATCH "$URL/tasks/WEB-2" -d '{"status":"done"}'
 ```
 
-The list doesn't include `description`: read it with `GET /v1/tasks/{task}`. It follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId`, `owner` (an agent's name, or `admin`), and `search` (looks in the key, title, description and labels):
+The list doesn't include `description`: read it with `GET /v1/tasks/{task}`. It follows the order of the columns, and the board's order inside each column. Filters, which can be combined: `status`, `specId` (tasks linked to this spec, alone or among others), `owner` (an agent's name, or `admin`), and `search` (looks in the key, title, description and labels):
 
 ```bash
 curl -G "$URL/projects/WEB/tasks" -d status=todo --data-urlencode "search=sign-in"
@@ -186,7 +188,7 @@ Everything that was changed in a task, from oldest to newest. It is written by t
 ```
 
 - `field` is `created`, `title`, `description`, `status`, `priority`, `type`, `labels` or `spec`.
-- `from` and `to` are the values before and after, as text. Labels are separated by commas, and a spec is written by its title. An empty value is `""` or `null`.
+- `from` and `to` are the values before and after, as text. Labels are separated by commas, and a spec is written by its title, with a separate change for each spec that was linked or unlinked. An empty value is `""` or `null`.
 - Continuous edits by `admin` to a title, description or labels count as one change, because the app saves on every key. Each edit by an agent is listed.
 - `?text=short` cuts each `from` and `to` to 200 characters, for a log with long descriptions. Without it, they are complete.
 - Changing the order inside a column isn't listed. Comments are listed only in the conversation.

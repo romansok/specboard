@@ -7,7 +7,7 @@ func checkStorage(in dir: URL) throws {
     var store: Store! = try Store(directory: dir)
     let p = try store.addProject(name: "My AI Project", key: "AI")
     let spec = try store.addSpec(projectID: p.id, title: "מפרט סוכן")
-    let a = try store.addTask(projectID: p.id, title: "a", specID: spec.id)
+    let a = try store.addTask(projectID: p.id, title: "a", specIDs: [spec.id])
     let b = try store.addTask(projectID: p.id, title: "b")
     let c = try store.addTask(projectID: p.id, title: "c")
     check(store.key(for: c) == "AI-3", "keys count up")
@@ -27,7 +27,7 @@ func checkStorage(in dir: URL) throws {
     check(store.column(.done, in: p.id).map(\.title) == ["b", "a"], "status and order survive a restart")
     check(store.task(a.id)?.description == edited.description, "Hebrew, quotes and emoji survive a restart")
     check(store.task(a.id)?.labels == ["rag", "eval"], "labels")
-    check(store.task(a.id)?.specID == spec.id, "spec link survives a restart")
+    check(store.task(a.id)?.specIDs == [spec.id], "spec link survives a restart")
 
     let copy = dir.appendingPathComponent("copy")
     try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
@@ -42,7 +42,7 @@ func checkStorage(in dir: URL) throws {
     check(store.task(a.id)!.updated == day, "saving without a change doesn't count as an edit")
 
     try store.deleteSpec(spec.id)
-    check(store.task(a.id) != nil && store.task(a.id)?.specID == nil, "deleting a spec keeps its tasks")
+    check(store.task(a.id) != nil && store.task(a.id)?.specIDs == [], "deleting a spec keeps its tasks")
     check(refusal { try store.addProject(name: "dup", key: "AI") } == .conflict("The key AI is already in use."), "duplicate key is reported")
     try store.deleteProject(p.id)
     check(store.tasks.isEmpty && store.projects.isEmpty, "deleting a project deletes its content")
@@ -55,7 +55,7 @@ func checkRules(in dir: URL) throws {
     let store = try Store(directory: folder)
     let web = try store.addProject(name: "  Web site ", key: "WEB"), other = try store.addProject(name: "Other", key: "OTH")
     let spec = try store.addSpec(projectID: web.id, title: "Login", body: "כניסה"), foreign = try store.addSpec(projectID: other.id)
-    let task = try store.addTask(projectID: web.id, title: " Fix login ", specID: spec.id)
+    let task = try store.addTask(projectID: web.id, title: " Fix login ", specIDs: [spec.id])
     check(web.name == "Web site" && task.title == "Fix login", "names are trimmed")
 
     check(isInvalid(refusal { try store.addProject(name: " ", key: "X") }) && isInvalid(refusal { try store.renameProject(web.id, to: "") })
@@ -63,15 +63,15 @@ func checkRules(in dir: URL) throws {
         "empty names are refused")
     check(["", "web", "A-B", "TOOLONG", "עבר"].allSatisfy { key in isInvalid(refusal { try store.addProject(name: "x", key: key) }) }, "bad keys are refused")
     var linked = task
-    linked.specID = foreign.id
-    check(isInvalid(refusal { try store.update(linked) }) && isInvalid(refusal { try store.addTask(projectID: web.id, title: "x", specID: foreign.id) }),
+    linked.specIDs = [spec.id, foreign.id]
+    check(isInvalid(refusal { try store.update(linked) }) && isInvalid(refusal { try store.addTask(projectID: web.id, title: "x", specIDs: [foreign.id]) }),
         "a task can't link to another project's spec")
     try store.deleteSpec(foreign.id)
     check(refusal { try store.move("x", to: .done) } == .notFound("task") && refusal { try store.deleteTask("x") } == .notFound("task")
         && refusal { try store.update(foreign) } == .notFound("spec") && refusal { try store.deleteSpec("x") } == .notFound("spec")
         && refusal { try store.deleteProject("x") } == .notFound("project") && refusal { try store.addSpec(projectID: "x") } == .notFound("project"),
         "missing records are reported")
-    check(store.projects.count == 2 && store.tasks.map(\.title) == ["Fix login"] && store.tasks[0].specID == spec.id && store.specs.map(\.id) == [spec.id], "refused changes leave nothing behind")
+    check(store.projects.count == 2 && store.tasks.map(\.title) == ["Fix login"] && store.tasks[0].specIDs == [spec.id] && store.specs.map(\.id) == [spec.id], "refused changes leave nothing behind")
 
     var sneaky = task
     (sneaky.status, sneaky.position, sneaky.labels) = (.done, 9, ["auth"])
@@ -92,7 +92,7 @@ func checkRules(in dir: URL) throws {
     broken = store.task(task.id)!
     check(["a,b", "a\nb"].allSatisfy { label in broken.labels = [label]; return isInvalid(refusal { try store.update(broken) }) && isInvalid(refusal { try store.addTask(projectID: web.id, title: "x", labels: [label]) }) }
         && BoardTask.labels(from: " a, ,ב ג,") == ["a", "ב ג"], "a label can't hold a comma or line break")
-    let dropped = try store.addTask(projectID: web.id, title: "Dropped", specID: spec.id)
+    let dropped = try store.addTask(projectID: web.id, title: "Dropped", specIDs: [spec.id])
     try store.move(dropped.id, to: .wontDo)
     try store.move(task.id, to: .done)
     let progress = TaskProgress(of: store.tasks(linkedTo: spec.id))

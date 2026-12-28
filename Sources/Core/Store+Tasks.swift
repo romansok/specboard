@@ -23,13 +23,16 @@ extension Store {
     }
 
     public func tasks(linkedTo specID: String) -> [BoardTask] {
-        tasks.filter { $0.specID == specID }.sorted { $0.number < $1.number }
+        tasks.filter { $0.specIDs.contains(specID) }.sorted { $0.number < $1.number }
     }
 
-    private func checkLink(to specID: String?, in projectID: String) throws {
-        guard let specID else { return }
-        guard let spec = spec(specID) else { throw StoreError.notFound("spec") }
-        guard spec.projectID == projectID else { throw StoreError.invalid("A task can only be linked to a spec in its own project.") }
+    /// The specs without repetitions, after checking that a task of the project can be linked to them.
+    private func validLinks(_ specIDs: [String], in projectID: String) throws -> [String] {
+        try specIDs.reduce(into: []) { valid, id in
+            guard let spec = spec(id) else { throw StoreError.notFound("spec") }
+            guard spec.projectID == projectID else { throw StoreError.invalid("A task can only be linked to a spec in its own project.") }
+            if !valid.contains(id) { valid.append(id) }
+        }
     }
 
     private func validLabels(_ labels: [String]) throws -> [String] {
@@ -42,20 +45,21 @@ extension Store {
 
     @discardableResult
     public func addTask(projectID: String, title: String, description: String = "", status: Status = .todo, priority: Priority = .medium,
-                        type: TaskType = .task, labels: [String] = [], specID: String? = nil) throws -> BoardTask {
+                        type: TaskType = .task, labels: [String] = [], specIDs: [String] = []) throws -> BoardTask {
         let p = try index(of: projectID, in: projects, "project")
         let title = try requiredTitle(title, "A task needs a title.")
         let labels = try validLabels(labels)
-        try checkLink(to: specID, in: projectID)
+        let specIDs = try validLinks(specIDs, in: projectID)
         var project = projects[p]
         let now = now()
         let task = BoardTask(id: UUID().uuidString, projectID: projectID, number: project.nextNumber, title: title,
-                             description: description, status: status, priority: priority, type: type, labels: labels, specID: specID,
+                             description: description, status: status, priority: priority, type: type, labels: labels, specIDs: specIDs,
                              position: (column(status, in: projectID).last?.position ?? -1) + 1, owners: [], created: now, updated: now)
         project.nextNumber += 1
         try records.transaction {
             try records.update(project)
             try records.insert(task)
+            try records.linkTask(task.id, to: specIDs)
             try recordChange(of: task.id, .created, from: nil, to: nil, at: now)
         }
         projects[p] = project
@@ -74,7 +78,7 @@ extension Store {
         guard task != old else { return }
         if task.title != old.title { try checkOneLine(task.title) }
         if task.labels != old.labels { task.labels = try validLabels(task.labels) }
-        if task.specID != old.specID { try checkLink(to: task.specID, in: task.projectID) }
+        if task.specIDs != old.specIDs { task.specIDs = try validLinks(task.specIDs, in: task.projectID) }
         task.updated = now(after: task.updated)
         let changes = [
             (TaskChange.Field.title, old.title, task.title), (.description, old.description, task.description),
@@ -84,12 +88,13 @@ extension Store {
         try records.transaction {
             try records.update(task)
             for (field, before, after) in changes { try recordChange(of: task.id, field, from: before, to: after, at: task.updated) }
-            if task.specID != old.specID {
-                try recordChange(of: task.id, .spec, from: spec(old.specID)?.title, to: spec(task.specID)?.title, at: task.updated)
-            }
+            if task.specIDs != old.specIDs { try records.linkTask(task.id, to: task.specIDs) }
+            // Each link is a change of its own, so the log tells exactly which spec was linked or unlinked.
+            for id in old.specIDs where !task.specIDs.contains(id) { try recordChange(of: task.id, .spec, from: spec(id)?.title, to: nil, at: task.updated) }
+            for id in task.specIDs where !old.specIDs.contains(id) { try recordChange(of: task.id, .spec, from: nil, to: spec(id)?.title, at: task.updated) }
         }
         tasks[i] = task
-        logEdit("Task \(key(for: task))", changes.map { ($0.0.rawValue, true) } + [("spec", old.specID != task.specID)])
+        logEdit("Task \(key(for: task))", changes.map { ($0.0.rawValue, true) } + [("specs", old.specIDs != task.specIDs)])
     }
 
     /// Puts the task in a column, before another task there or at the end. Whoever changes its status becomes an owner.

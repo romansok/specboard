@@ -68,6 +68,12 @@ func checkRequests(in dir: URL) throws {
     _ = call("PATCH", "tasks/WEB-1", ["description": "d"])
     let edited = object(call("PATCH", "tasks/WEB-1", ["status": "done", "title": "a2", "specId": NSNull()] as [String: Any]))
     check(edited["status"] as? String == "done" && edited["title"] as? String == "a2" && edited["specId"] is NSNull && edited["description"] as? String == "d", "API edits only what was sent")
+    let another = try store.addSpec(projectID: store.projects[0].id, title: "another").id
+    let both = object(call("PATCH", "tasks/WEB-1", ["specIds": [specID, another]]))
+    check(both["specIds"] as? [String] == [specID, another] && both["specId"] as? String == specID && titles("projects/WEB/tasks?specId=\(another)") == ["a2"]
+        && call("PATCH", "tasks/WEB-1", ["specIds": [another], "specId": another]).status == 400 && call("PATCH", "tasks/WEB-1", ["specIds": [another, "x"]]).status == 404 && store.tasks[0].specIDs.count == 2, "API links a task to several specs")
+    check(object(call("PATCH", "tasks/WEB-1", ["specId": another]))["specIds"] as? [String] == [another] && object(call("PATCH", "tasks/WEB-1", ["specIds": [String]()]))["specId"] is NSNull, "API still takes a single spec")
+    try store.deleteSpec(another)
     check(titles("projects/WEB/tasks?status=done&search=A2") == ["a2"] && titles("projects/WEB/tasks?specId=\(specID)").isEmpty, "API filters")
 
     check(["low", "medium", "high", "urgent"].allSatisfy { object(call("PATCH", "tasks/WEB-1", ["priority": $0]))["priority"] as? String == $0 }, "priority names are fixed")

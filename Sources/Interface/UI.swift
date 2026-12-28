@@ -38,7 +38,11 @@ final class UI: ObservableObject {
         set { place = newValue.map(Place.project) }
     }
     @Published var tab = Tab.board
-    @Published var taskID: String?
+    @Published var taskID: String? { didSet { if taskID == nil { isTaskFull = false } } }
+    /// The open task takes the place of the board.
+    @Published var isTaskFull = false
+    /// Chosen by the user at the normal text size, and kept between launches.
+    @Published var taskWidth: CGFloat { didSet { defaults.set(Double(taskWidth), forKey: "taskWidth") } }
     @Published var specID: String?
     @Published var agentID: String?
     @Published var search = ""
@@ -56,6 +60,7 @@ final class UI: ObservableObject {
         self.log = log
         self.defaults = defaults
         closedCategories = Set(defaults.stringArray(forKey: "closedCategories") ?? [])
+        taskWidth = (defaults.object(forKey: "taskWidth") as? Double).map { CGFloat($0) } ?? TaskPane.normalWidth
         place = lastProject
     }
 

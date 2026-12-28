@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes records in SQLite. Knows nothing about the rules; `Store` applies those first.
 final class Records {
     private let db: Database
-    private static let schemaVersion = 6
+    private static let schemaVersion = 7
 
     init(file: URL) throws {
         db = try Database(path: file.path)
@@ -26,6 +26,7 @@ final class Records {
             if version < 4 { try createHistoryTable() }
             if version < 5 { try addReusableAgents() }
             if version < 6 { try addAgentCategories() }
+            if version < 7 { try addTaskSpecs() }
             guard try db.run("PRAGMA foreign_key_check").isEmpty else { throw DatabaseError(message: "The data could not be upgraded, and was left as it was.") }
             try db.run("PRAGMA user_version = \(Self.schemaVersion)")
         }
@@ -66,6 +67,7 @@ final class Records {
 
     func tasks() throws -> [BoardTask] {
         let owners = Dictionary(grouping: try db.run("SELECT * FROM task_owners ORDER BY rowid")) { $0["task_id"]!.string }
+        let links = Dictionary(grouping: try db.run("SELECT * FROM task_specs ORDER BY rowid")) { $0["task_id"]!.string }
         return try db.run("SELECT * FROM items ORDER BY position, number").map {
             BoardTask(id: $0["id"]!.string, projectID: $0["project_id"]!.string, number: $0["number"]!.integer,
                       title: $0["title"]!.string, description: $0["body"]!.string,
@@ -73,25 +75,26 @@ final class Records {
                       priority: Priority(rawValue: $0["priority"]!.integer) ?? .medium,
                       type: TaskType(rawValue: $0["kind"]!.string) ?? .task,
                       labels: BoardTask.labels(from: $0["labels"]!.string),
-                      specID: $0["spec_id"]!.optionalString, position: $0["position"]!.integer,
+                      specIDs: (links[$0["id"]!.string] ?? []).map { $0["spec_id"]!.string }, position: $0["position"]!.integer,
                       owners: (owners[$0["id"]!.string] ?? []).map { $0["agent_id"]!.optionalString.map(Actor.agent) ?? .admin },
                       created: $0["created"]!.date, updated: $0["updated"]!.date)
         }
     }
 
+    /// The task is added without its owners and specs: `addOwner` and `linkTask` add those.
     func insert(_ task: BoardTask) throws {
         try db.run("""
-        INSERT INTO items (id,project_id,number,title,body,status,priority,kind,labels,spec_id,position,created,updated)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        INSERT INTO items (id,project_id,number,title,body,status,priority,kind,labels,position,created,updated)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """, [.text(task.id), .text(task.projectID), .int(task.number), .text(task.title), .text(task.description), .text(task.status.rawValue),
-              .int(task.priority.rawValue), .text(task.type.rawValue), .text(task.labelText), .optional(task.specID),
+              .int(task.priority.rawValue), .text(task.type.rawValue), .text(task.labelText),
               .int(task.position), .date(task.created), .date(task.updated)])
     }
 
     func update(_ task: BoardTask) throws {
-        try db.run("UPDATE items SET title=?,body=?,status=?,priority=?,kind=?,labels=?,spec_id=?,position=?,updated=? WHERE id=?",
+        try db.run("UPDATE items SET title=?,body=?,status=?,priority=?,kind=?,labels=?,position=?,updated=? WHERE id=?",
                    [.text(task.title), .text(task.description), .text(task.status.rawValue), .int(task.priority.rawValue),
-                    .text(task.type.rawValue), .text(task.labelText), .optional(task.specID), .int(task.position),
+                    .text(task.type.rawValue), .text(task.labelText), .int(task.position),
                     .date(task.updated), .text(task.id)])
     }
 
@@ -99,6 +102,12 @@ final class Records {
 
     func addOwner(_ owner: Actor, to taskID: String) throws {
         try db.run("INSERT INTO task_owners (task_id,agent_id) VALUES (?,?)", [.text(taskID), .optional(owner.agentID)])
+    }
+
+    /// Replaces the task's links to specs.
+    func linkTask(_ id: String, to specIDs: [String]) throws {
+        try db.run("DELETE FROM task_specs WHERE task_id=?", [.text(id)])
+        for specID in specIDs { try db.run("INSERT INTO task_specs (task_id,spec_id) VALUES (?,?)", [.text(id), .text(specID)]) }
     }
 
     // MARK: History of tasks
@@ -291,8 +300,19 @@ final class Records {
           project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, UNIQUE (agent_id, project_id))
         """)
     }
+
     /// Added in the sixth version. Only reusable agents, which have no project, can have a category.
     private func addAgentCategories() throws {
         try db.run("ALTER TABLE agents ADD COLUMN category TEXT CHECK (category IS NULL OR project_id IS NULL)")
+    }
+
+    /// Added in the seventh version. Until then a task had one spec at most, in its own row.
+    private func addTaskSpecs() throws {
+        try db.run("""
+        CREATE TABLE task_specs (task_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          spec_id TEXT NOT NULL REFERENCES specs(id) ON DELETE CASCADE, UNIQUE (task_id, spec_id))
+        """)
+        try db.run("INSERT INTO task_specs (task_id,spec_id) SELECT id,spec_id FROM items WHERE spec_id IS NOT NULL")
+        try db.run("ALTER TABLE items DROP COLUMN spec_id")
     }
 }

@@ -93,7 +93,8 @@ public struct BoardTask: Identifiable, Equatable {
     public var priority: Priority
     public var type: TaskType
     public var labels: [String]
-    public var specID: String?
+    /// The specs the task carries out, in the order they were linked.
+    public var specIDs: [String]
     public var position: Int
     /// Everyone who changed the task's status, in the order they first did.
     public var owners: [Actor]

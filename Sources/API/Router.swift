@@ -189,22 +189,22 @@ public struct Router {
         let statuses = try filters["status"].map { [try parseChoice($0, "status", \Status.rawValue)] } ?? Status.allCases
         let tasks = statuses.flatMap { store.column($0, in: project.id, matching: filters["search"] ?? "") }
         return ok(tasks.filter { task in
-            (filters["specId"] == nil || task.specID == filters["specId"])
+            (filters["specId"].map(task.specIDs.contains) ?? true)
                 && (filters["owner"].map { owner in task.owners.contains { store.name(of: $0).caseInsensitiveCompare(owner) == .orderedSame } } ?? true)
         }.map { store.json($0, withDescription: false) })
     }
 
     private func createTask(_ project: Project, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["title", "description", "status", "priority", "type", "labels", "specId"])
+        let fields = try Fields(request.body, allowed: ["title", "description", "status", "priority", "type", "labels", "specIds", "specId"])
         let task = try store.addTask(
             projectID: project.id, title: fields.requiredTitle("title"), description: fields.string("description") ?? "",
             status: fields.choice("status", \.rawValue) ?? .todo, priority: fields.choice("priority", \.apiName) ?? .medium,
-            type: fields.choice("type", \.rawValue) ?? .task, labels: fields.strings("labels") ?? [], specID: fields.nullable("specId") ?? nil)
+            type: fields.choice("type", \.rawValue) ?? .task, labels: fields.strings("labels") ?? [], specIDs: fields.specIDs() ?? [])
         return Response(status: 201, json: store.json(task))
     }
 
     private func editTask(_ task: BoardTask, _ request: Request) throws -> Response {
-        let fields = try Fields(request.body, allowed: ["title", "description", "status", "before", "priority", "type", "labels", "specId", "edits", "ifUpdatedAt"])
+        let fields = try Fields(request.body, allowed: ["title", "description", "status", "before", "priority", "type", "labels", "specIds", "specId", "edits", "ifUpdatedAt"])
         try checkUnchanged(fields, since: task.updated)
         var changed = task
         if let title = try fields.title("title") { changed.title = title }
@@ -212,7 +212,7 @@ public struct Router {
         if let priority = try fields.choice("priority", \Priority.apiName) { changed.priority = priority }
         if let type = try fields.choice("type", \TaskType.rawValue) { changed.type = type }
         if let labels = try fields.strings("labels") { changed.labels = labels }
-        if let specID = try fields.nullable("specId") { changed.specID = specID }
+        if let specIDs = try fields.specIDs() { changed.specIDs = specIDs }
         let status = try fields.choice("status", \Status.rawValue) ?? task.status
         let before = try fields.nullable("before")
         let target = try before.flatMap { $0 }.map(self.task)

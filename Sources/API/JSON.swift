@@ -11,7 +11,7 @@ extension Store {
     func json(_ task: BoardTask, withDescription: Bool = true) -> [String: Any] {
         var json: [String: Any] = ["id": task.id, "key": key(for: task), "projectId": task.projectID, "title": task.title,
                                    "status": task.status.rawValue, "priority": task.priority.apiName, "type": task.type.rawValue, "labels": task.labels,
-                                   "specId": task.specID ?? NSNull(), "owners": task.owners.map(name),
+                                   "specIds": task.specIDs, "specId": task.specIDs.first ?? NSNull(), "owners": task.owners.map(name),
                                    "commentCount": comments(on: task.id).count, "createdAt": timestamp(task.created), "updatedAt": timestamp(task.updated)]
         if withDescription { json["description"] = task.description }
         return json
@@ -104,6 +104,13 @@ struct Fields {
     /// Outer nil: the field is absent. Inner nil: it is null.
     func nullable(_ name: String) throws -> String?? {
         values[name] is NSNull ? .some(nil) : try string(name).map { .some($0) }
+    }
+
+    /// The specs of a task: a list as "specIds", or a single one as "specId", from before a task could have several. Nil if neither was sent.
+    func specIDs() throws -> [String]? {
+        guard let single = try nullable("specId") else { return try strings("specIds") }
+        guard values["specIds"] == nil else { throw StoreError.invalid("Send \"specIds\" or \"specId\", not both.") }
+        return single.map { [$0] } ?? []
     }
 
     func choice<T: CaseIterable>(_ name: String, _ title: (T) -> String) throws -> T? {
