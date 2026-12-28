@@ -86,6 +86,14 @@ final class UI: ObservableObject {
         })
     }
 
+    /// Whether a task is linked to a spec. Changing it keeps the task's other links.
+    func isLinked(_ task: BoardTask, to spec: Spec, in store: Store) -> Binding<Bool> {
+        let links = field(\.specIDs, of: task, current: { store.task(task.id) }, save: store.update)
+        return Binding(get: { links.wrappedValue.contains(spec.id) }, set: { linked in
+            links.wrappedValue = links.wrappedValue.filter { $0 != spec.id } + (linked ? [spec.id] : [])
+        })
+    }
+
     func show(_ task: BoardTask) {
         (projectID, search, taskID, tab) = (task.projectID, "", task.id, .board)
     }

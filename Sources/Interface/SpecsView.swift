@@ -76,29 +76,54 @@ private struct SpecEditor: View {
                         .frame(width: 120).accessibilityHidden(true)
                 }
                 Spacer()
+                linkMenu
                 Button { ui.sheet = .newTask(.todo, specID: spec.id) } label: { Label("Add Task", systemImage: "plus") }.buttonFont()
             }
             if !tasks.isEmpty {
                 ScrollView {
                     VStack(spacing: 4) {
-                        ForEach(tasks) { task in
-                            Button { ui.show(task) } label: {
-                                HStack {
-                                    Image(systemName: task.type.icon).foregroundStyle(task.type.color)
-                                    Text(store.key(for: task)).foregroundStyle(.secondary)
-                                    Text(task.title.bidi).lineLimit(1)
-                                    Spacer()
-                                    Text(task.status.label).foregroundStyle(task.status.color)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        ForEach(tasks, content: linkedTask)
                     }
                 }
                 .frame(height: min(CGFloat(tasks.count) * 22, 110) * textScale)
             }
         }
         .padding(12)
+    }
+
+    /// The project's tasks as on the board. The checked ones are linked.
+    private var linkMenu: some View {
+        Menu("Link") {
+            ForEach(Status.allCases) { status in
+                let tasks = store.column(status, in: spec.projectID)
+                if !tasks.isEmpty {
+                    Section(status.label) {
+                        ForEach(tasks) { task in
+                            Toggle("\(store.key(for: task)) \(task.title.isolated)", isOn: ui.isLinked(task, to: spec, in: store))
+                        }
+                    }
+                }
+            }
+            if !store.tasks.contains(where: { $0.projectID == spec.projectID }) { Text("There are no tasks yet") }
+        }
+        .redrawnWithAppearance().fixedSize().help("Link existing tasks")
+    }
+
+    private func linkedTask(_ task: BoardTask) -> some View {
+        HStack {
+            Button { ui.show(task) } label: {
+                HStack {
+                    Image(systemName: task.type.icon).foregroundStyle(task.type.color)
+                    Text(store.key(for: task)).foregroundStyle(.secondary)
+                    Text(task.title.bidi).lineLimit(1)
+                    Spacer()
+                    Text(task.status.label).foregroundStyle(task.status.color)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Open Task")
+            Button { ui.isLinked(task, to: spec, in: store).wrappedValue = false } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help("Unlink Task").accessibilityLabel("Unlink \(task.title.isolated)")
+        }
     }
 }

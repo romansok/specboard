@@ -46,6 +46,11 @@ func checkScreenState(in dir: URL) throws {
     check(ui.drop([second.id], on: .todo, before: store.task(task.id), in: store) && store.column(.todo, in: web.id).map(\.id) == [second.id, task.id], "dropping a task on another puts it first")
     check(ui.drop([second.id], on: .done, in: store) && store.task(second.id)?.status == .done, "dropping a task on a column moves it")
     check(!ui.drop([task.id], on: .todo, before: task, in: store) && !ui.drop(["text"], on: .todo, in: store) && !ui.drop([], on: .todo, in: store) && ui.errorMessage == nil, "a drop that means nothing is ignored")
+    let billing = try store.addSpec(projectID: web.id, title: "Billing")
+    for linked in [task, second] { ui.isLinked(linked, to: billing, in: store).wrappedValue = true }
+    check(store.tasks(linkedTo: billing.id).map(\.id) == [task.id, second.id] && store.task(task.id)?.specIDs == [spec.id, billing.id], "several tasks can be linked to a spec, and keep their other specs")
+    ui.isLinked(task, to: billing, in: store).wrappedValue = false
+    check(!ui.isLinked(task, to: billing, in: store).wrappedValue && ui.isLinked(second, to: billing, in: store).wrappedValue && store.task(task.id)?.specIDs == [spec.id] && ui.errorMessage == nil, "unlinking a task leaves the others linked")
     try store.deleteTask(task.id)
     title.wrappedValue = "d"
     check(title.wrappedValue == "a" && ui.errorMessage == nil && store.task(task.id) == nil, "typing in a task that was just deleted is harmless")
@@ -336,6 +341,29 @@ func checkWindows(in dir: URL) throws {
 
     let spec = try store.addSpec(projectID: project.id, title: "מפרט", body: "א")
     ui.show(spec)
+    /// Chooses an item in the Link menu of the open spec or task. Returns the titles of all items.
+    func chooseLink(_ title: String) -> [String] {
+        var button: NSPopUpButton?
+        wait(3, until: { main.layoutIfNeeded(); button = views(NSPopUpButton.self, in: main.contentView).first { $0.title == "Link" }; return button != nil })
+        guard let button, let menu = button.menu else { return ["no menu"] }
+        // SwiftUI fills the menu when it is about to open.
+        let fill = Selector(("popUpButtonCell:willShowMenu:"))
+        if let filler = menu.delegate as? NSObject, filler.responds(to: fill) { filler.perform(fill, with: button.cell, with: menu) }
+        if let item = menu.items.firstIndex(where: { $0.title.contains(title) }) { menu.performActionForItem(at: item) }
+        return menu.items.map(\.title)
+    }
+    let firstKey = store.key(for: task), secondKey = store.key(for: second)
+    let offeredTasks = chooseLink(firstKey)
+    _ = chooseLink(secondKey)
+    check(wait(2, until: { store.tasks(linkedTo: spec.id).map(\.id) == [task.id, second.id] }), "a spec's Link menu links several existing tasks: \(offeredTasks)")
+    _ = chooseLink(firstKey)
+    check(wait(2, until: { store.tasks(linkedTo: spec.id).map(\.id) == [second.id] }), "choosing a linked task again unlinks only it")
+    ui.show(store.task(task.id)!)
+    let offeredSpecs = chooseLink("מפרט")
+    check(wait(2, until: { store.tasks(linkedTo: spec.id).map(\.id) == [task.id, second.id] }), "a task's Link menu links it to a spec: \(offeredSpecs)")
+    _ = chooseLink("מפרט")
+    check(wait(2, until: { store.tasks(linkedTo: spec.id).map(\.id) == [second.id] }) && ui.errorMessage == nil, "and unlinks it")
+    ui.show(store.spec(spec.id)!)
     var body: NSTextView?
     wait(3, until: { main.layoutIfNeeded(); body = views(NSTextView.self, in: main.contentView).first { $0.isEditable && !$0.isFieldEditor && $0.string == "א" }; return body != nil })
     body?.insertText("ב", replacementRange: NSRange(location: 1, length: 0))

@@ -228,7 +228,7 @@ private struct TaskDetail: View {
                 Spacer()
                 Menu("Link") {
                     let specs = store.specs(in: task.projectID)
-                    ForEach(specs) { Toggle($0.title.bidi, isOn: isLinked(to: $0)) }
+                    ForEach(specs) { Toggle($0.title.bidi, isOn: ui.isLinked(task, to: $0, in: store)) }
                     if specs.isEmpty { Text("There are no specs yet") }
                 }
                 .redrawnWithAppearance().fixedSize()
@@ -265,13 +265,6 @@ private struct TaskDetail: View {
             .calloutFont().foregroundStyle(.secondary)
     }
 
-    private func isLinked(to spec: Spec) -> Binding<Bool> {
-        let links = field(\.specIDs)
-        return Binding(get: { links.wrappedValue.contains(spec.id) }, set: { linked in
-            links.wrappedValue = links.wrappedValue.filter { $0 != spec.id } + (linked ? [spec.id] : [])
-        })
-    }
-
     private func linkedSpec(_ spec: Spec) -> some View {
         HStack {
             Button { ui.show(spec) } label: {
@@ -283,7 +276,7 @@ private struct TaskDetail: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("Open Spec")
-            Button { isLinked(to: spec).wrappedValue = false } label: { Image(systemName: "xmark") }
+            Button { ui.isLinked(task, to: spec, in: store).wrappedValue = false } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help("Unlink Spec").accessibilityLabel("Unlink \(spec.title.isolated)")
         }
     }

@@ -9,7 +9,7 @@ A Mac app for managing tasks, writing specs and organizing AI agents, with full 
 - Importing specs: File → Import Specs… loads `.md` files, or a whole folder with its subfolders, into the project you choose. The file name becomes the spec name
 - Agents: each has a name and Markdown instructions. A project agent works in one project. A reusable agent is listed next to the projects, in a category of your choice, and works in every project you assign it to. Whoever changes a task's status, an agent or you (`admin`), becomes one of its owners
 - Comments: each task has a conversation, where agents and you can write to each other in Markdown
-- Open task: drag its edge to change its width, or let it fill the window. Its description is Markdown, with the same Write, Split and Read views as a spec. A task can be linked to several specs
+- Open task: drag its edge to change its width, or let it fill the window. Its description is Markdown, with the same Write, Split and Read views as a spec. A task can be linked to several specs, and a spec to many tasks, from either side
 - Diagrams: a `mermaid` code block in a spec, agent, task or comment is shown as a diagram. They are drawn on your Mac, without internet. Hebrew works in them too
 - Text size: ⌘+ and ⌘− make the text larger or smaller, and ⌘0 brings back the normal size
 - Local API: available while the app is open. See [docs/API.md](docs/API.md)
